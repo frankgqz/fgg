@@ -144,7 +144,7 @@
     <section class="dash-section pay-section" id="repSection" hidden>
       <h3>Reports</h3>
       <div class="strip open">
-        <div class="strip-body" id="repList"><p class="empty">no reports yet</p></div>
+        <div class="strip-body" id="repBrowse"><p class="empty">no report data yet</p></div>
       </div>
     </section>
   </main>
@@ -252,18 +252,45 @@
     }
 
     async function loadReports() {
-      const r = await fetch('/api/reports').then((x) => x.json()).catch(() => null);
-      if (!r || !r.ok || !Array.isArray(r.reports) || !r.reports.length) return;
+      const pv = await fetch('/api/reports/periods-view').then((x) => x.json()).catch(() => null);
       const escR = (x) => String(x || '').replace(/[<>&"]/g, '');
+      const haveBrowser = pv && pv.ok && Array.isArray(pv.periods) && pv.periods.length;
+      if (!haveBrowser) return;
       $('repSection').hidden = false;
-      $('repList').innerHTML = r.reports.map((x) => {
-        const when = String(x.sent_at || '').slice(0, 10);
-        const key = escR(x.token || x.id);
-        return '<div class="pay-row"><b>' + escR(x.domain) + '</b>' +
-          '<span>' + escR(x.period_start) + ' → ' + escR(x.period_end) + '</span>' +
-          '<a class="button small" href="/reports/' + key + '">View</a>' +
-          '<span>sent ' + escR(when) + '</span></div>';
-      }).join('');
+      if (haveBrowser) {
+        $('repBrowse').innerHTML = pv.periods.map((x) => {
+          const dom = escR(x.domain);
+          const months = [];
+          let d = String(x.first || '').slice(0, 7);
+          const last = String(x.last || '').slice(0, 7);
+          while (d && d <= last && months.length < 36) { months.push(d); const dt = new Date(d + '-01T00:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() + 1); d = dt.toISOString().slice(0, 7); }
+          const monthOpts = months.slice().reverse().map((m) => '<option value="' + m + '">' + m + '</option>').join('');
+          const qOf = (m) => String(m).slice(0, 4) + '-Q' + (Math.floor((Number(String(m).slice(5, 7)) - 1) / 3) + 1);
+          const quarters = [];
+          let qv = qOf(x.first || '');
+          const qLast = qOf(x.last || '');
+          while (qv && qv <= qLast && quarters.length < 20) {
+            quarters.push(qv);
+            const yq = Number(qv.slice(0, 4)), qq = Number(qv.slice(6));
+            qv = qq === 4 ? (yq + 1) + '-Q1' : yq + '-Q' + (qq + 1);
+          }
+          const qOpts = quarters.slice().reverse().map((q2) => '<option value="' + q2 + '">' + q2 + '</option>').join('');
+          const ddM = '<select class="per-sel" data-domain="' + dom + '"><option value="">Month \u25be</option>' + monthOpts + '</select>';
+          const ddQ = '<select class="per-sel" data-domain="' + dom + '"><option value="">Quarter \u25be</option>' + qOpts + '</select>';
+          const trend = '<a class="button small" href="/api/reports/trend?domain=' + dom + '" target="_blank" rel="noopener">Trends</a>';
+          const cadence = String(x.cadence || 'quarterly');
+          const picker = pv.admin ? '<select class="cad-sel" data-domain="' + dom + '"><option value="off"' + (cadence === 'off' ? ' selected' : '') + '>email: off</option><option value="monthly"' + (cadence === 'monthly' ? ' selected' : '') + '>email: monthly</option><option value="quarterly"' + (cadence === 'quarterly' ? ' selected' : '') + '>email: quarterly</option></select>' : '';
+          return '<div class="pay-row" style="flex-wrap:wrap"><b>' + dom + '</b>' +
+            '<a class="button small" href="/api/reports/view?domain=' + dom + '&period=current" target="_blank" rel="noopener">Current (30d)</a> ' + ddM + ' ' + ddQ + ' ' + trend + ' ' + picker + '</div>';
+        }).join('');
+                document.querySelectorAll('.cad-sel').forEach((s) => s.addEventListener('change', () => {
+          fetch('/api/sites/cadence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ domain: s.dataset.domain, cadence: s.value }) }).catch(() => {});
+        }));
+        document.querySelectorAll('.per-sel').forEach((s) => s.addEventListener('change', () => {
+          if (s.value) window.open('/api/reports/view?domain=' + encodeURIComponent(s.dataset.domain) + '&period=' + encodeURIComponent(s.value), '_blank', 'noopener');
+          s.value = '';
+        }));
+      }
     }
 
     const authCtl = $('authCtl');

@@ -62,7 +62,7 @@ main { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem; }
    long-press) — a drag cancels the click. Tap targets only; inputs stay
    fully selectable. */
 a, button, .chip, .s-dot, .dot, .car-btn, .rev-btn, .upload-btn, .wall-del,
-.feature, .tab, .info-i, .fx, .av {
+.tab, .info-i, .fx, .av {
   -webkit-user-select: none;
   user-select: none;
   -webkit-user-drag: none;
@@ -73,6 +73,7 @@ input, textarea {
   -webkit-user-select: text;
   user-select: text;
 }
+.feature { -webkit-user-drag: none; }
 
 .button {
   -webkit-user-select: none;
@@ -437,9 +438,30 @@ body.fancy .feature::before {
 }
 @keyframes bl-rotate { to { --bl-ang: 360deg; } }
 
+/* border twinkle in the normal (light) version — silvered shimmer */
+.feature::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--bl-ang),
+    rgba(34, 37, 42, 0) 0deg,
+    rgba(34, 37, 42, 0) 205deg,
+    rgba(34, 37, 42, 0.22) 280deg,
+    rgba(34, 37, 42, 0.42) 312deg,
+    rgba(34, 37, 42, 0) 355deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  animation: bl-rotate 7s linear infinite;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fluid-bg { display: none; }
-  body.fancy .feature::before { animation: none; opacity: 0.5; }
+  body.fancy .feature::before, .feature::before { animation: none; opacity: 0.5; }
 }
 
 .aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
@@ -454,17 +476,17 @@ body.fancy .feature::before {
   transition: opacity 700ms ease;
 }
 
-.aurora i:nth-child(1) { background: #ff8a3d; top: -12vw; left: -10vw; }
-.aurora i:nth-child(2) { background: #e8641f; top: 30vh; right: -14vw; }
-.aurora i:nth-child(3) { background: #a04a1e; bottom: -16vw; left: 22vw; }
+.aurora i:nth-child(1) { background: #9aa1ad; top: -12vw; left: -10vw; }
+.aurora i:nth-child(2) { background: #6e7581; top: 30vh; right: -14vw; }
+.aurora i:nth-child(3) { background: #474d58; bottom: -16vw; left: 22vw; }
 
 html.fancy, body.fancy {
   --paper: #000000;
   --surface: rgba(255, 255, 255, 0.06);
   --ink: #ffffff;
   --ink-soft: #a5a5ad;
-  --accent: #ff7a35;
-  --accent-ink: #2b1408;
+  --accent: #cfd3da;
+  --accent-ink: #17181c;
   --line: rgba(255, 255, 255, 0.12);
   --shadow:
     0 1px 2px rgba(0, 0, 0, 0.35),
@@ -484,7 +506,7 @@ body.fancy h1,
 body.fancy h2,
 body.fancy h3,
 body.fancy .total {
-  background: linear-gradient(180deg, #ffffff 0%, #f4c4a4 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #d6dae2 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -980,7 +1002,7 @@ body.fancy { background: transparent; }
   border-color: var(--line);
 }
 html.fancy .event-demo {
-  background: linear-gradient(135deg, rgba(255, 122, 53, 0.20), rgba(224, 144, 102, 0.10));
+  background: linear-gradient(135deg, rgba(190, 197, 209, 0.16), rgba(140, 148, 160, 0.08));
   border-color: rgba(255, 255, 255, 0.14);
 }
 
@@ -1018,31 +1040,31 @@ body.fancy .feature { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgb
 
 /* ============ fancy mode: selection rings survive AND glow ============ */
 body.fancy .feature.selected {
-  border-color: #ff7a35;
+  border-color: #cfd3da;
   animation: fancyRingGreen 2.8s ease-in-out infinite alternate;
 }
 body.fancy .feature.auto {
-  border-color: #e09066;
+  border-color: #9aa1ad;
   animation: fancyRingAmber 2.8s ease-in-out infinite alternate;
 }
 body.fancy .feature.locked {
-  border-color: #ff7a35;
+  border-color: #cfd3da;
   animation: fancyRingGreen 2.8s ease-in-out infinite alternate;
 }
 @keyframes fancyRingGreen {
-  from { box-shadow: 0 0 0 2px rgba(255, 122, 53, 0.85), 0 0 12px rgba(255, 122, 53, 0.30), 0 10px 30px rgba(0, 0, 0, 0.55); }
-  to   { box-shadow: 0 0 0 2px rgba(255, 122, 53, 1),    0 0 30px rgba(255, 122, 53, 0.60), 0 10px 30px rgba(0, 0, 0, 0.55); }
+  from { box-shadow: 0 0 0 2px rgba(207, 211, 218, 0.85), 0 0 12px rgba(207, 211, 218, 0.30), 0 10px 30px rgba(0, 0, 0, 0.55); }
+  to   { box-shadow: 0 0 0 2px rgba(207, 211, 218, 1),    0 0 30px rgba(207, 211, 218, 0.60), 0 10px 30px rgba(0, 0, 0, 0.55); }
 }
 @keyframes fancyRingAmber {
-  from { box-shadow: 0 0 0 2px rgba(224, 144, 102, 0.85), 0 0 12px rgba(224, 144, 102, 0.28), 0 10px 30px rgba(0, 0, 0, 0.55); }
-  to   { box-shadow: 0 0 0 2px rgba(224, 144, 102, 1),    0 0 30px rgba(224, 144, 102, 0.55), 0 10px 30px rgba(0, 0, 0, 0.55); }
+  from { box-shadow: 0 0 0 2px rgba(154, 161, 173, 0.85), 0 0 12px rgba(154, 161, 173, 0.28), 0 10px 30px rgba(0, 0, 0, 0.55); }
+  to   { box-shadow: 0 0 0 2px rgba(154, 161, 173, 1),    0 0 30px rgba(154, 161, 173, 0.55), 0 10px 30px rgba(0, 0, 0, 0.55); }
 }
 @media (prefers-reduced-motion: reduce) {
   body.fancy .feature.selected, body.fancy .feature.auto, body.fancy .feature.locked {
     animation: none;
-    box-shadow: 0 0 0 2px rgba(255, 122, 53, 0.9), 0 0 18px rgba(255, 122, 53, 0.4), 0 10px 30px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 0 0 2px rgba(207, 211, 218, 0.9), 0 0 18px rgba(207, 211, 218, 0.4), 0 10px 30px rgba(0, 0, 0, 0.55);
   }
-  body.fancy .feature.auto { box-shadow: 0 0 0 2px rgba(224, 144, 102, 0.9), 0 0 18px rgba(224, 144, 102, 0.4), 0 10px 30px rgba(0, 0, 0, 0.55); }
+  body.fancy .feature.auto { box-shadow: 0 0 0 2px rgba(154, 161, 173, 0.9), 0 0 18px rgba(154, 161, 173, 0.4), 0 10px 30px rgba(0, 0, 0, 0.55); }
 }
 
 /* language toggle: segmented, both labels visible */
@@ -1072,8 +1094,8 @@ body.fancy .feature.locked {
 /* editing demo: color in the title + date rows */
 #evName { color: #6b2fb5; font-size: 0.889rem; }
 #evDate { color: #1f7a70; }
-html.fancy #evName { color: #ff8a4d; }
-html.fancy #evDate { color: #e09066; }
+html.fancy #evName { color: #dfe3ea; }
+html.fancy #evDate { color: #a8afba; }
 
 /* paragraph size: one value (0.95rem) */
 .plain-ex { font-size: 0.889rem; }
@@ -1096,8 +1118,8 @@ html.fancy #evDate { color: #e09066; }
   transition: color 200ms ease, text-shadow 200ms ease;
 }
 .piano-panel.playing .piano-display {
-  color: #ff8a4d;
-  text-shadow: 0 0 12px rgba(255, 138, 77, 0.85);
+  color: #dfe3ea;
+  text-shadow: 0 0 12px rgba(223, 227, 234, 0.85);
 }
 
 /* steppers: slimmer */
@@ -1119,6 +1141,7 @@ html.fancy #evDate { color: #e09066; }
 .button.small { padding: 0.48rem 1.02rem; font-size: 0.889rem; }
 .rev-btn { min-width: 1.95rem; padding: 0.35rem 0.75rem; font-size: 0.889rem; }
 .upload-btn { padding: 0.48rem 1rem; }
+.upl-del { opacity: 0.72; }
 .car-btn { min-width: 2.15rem; padding: 0.42rem 0.85rem; }
 .book { padding: 0.32rem 1rem; font-size: 0.889rem; }
 .lang-toggle button { padding: 0.38rem 0.85rem; font-size: 0.889rem; }
@@ -1172,7 +1195,7 @@ html.fancy .price-widget {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 html.fancy .price-widget .button {
-  background-color: rgba(255, 122, 53, 0.30);
+  background-color: rgba(207, 211, 218, 0.30);
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
@@ -1197,10 +1220,11 @@ html.fancy .price-widget .button {
 
 /* one uniform gap between the title row and the next line, every panel */
 .feature-head + * { margin-top: 0.7rem; }
+.inc-note { display: block; margin-top: 0.3rem; font-size: 0.79rem; color: var(--ink-soft); }
 
 /* ===== fancy: duotone dusk + dark glass ===== */
 html.fancy {
-  background: linear-gradient(158deg, #241610 0%, #14222a 55%, #0c1116 100%);
+  background: linear-gradient(158deg, #23262b 0%, #14171b 55%, #0c0e11 100%);
   background-attachment: fixed;
 }
 html.fancy .aurora i { opacity: 0.12; }
@@ -1249,7 +1273,7 @@ html.fancy {
   background: linear-gradient(158deg, #2a1a12 0%, #171014 55%, #0c0a0e 100%);
   background-attachment: fixed;
 }
-.aurora i:nth-child(3) { background: #ff6b3d; }
+.aurora i:nth-child(3) { background: #828a97; }
 
 /* keyboard focus: every hover gets an equal focus-visible */
 :focus-visible {

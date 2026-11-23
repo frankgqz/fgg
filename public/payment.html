@@ -34,6 +34,8 @@
     .pay-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
     .pay-note { font-weight: 600; margin-top: 1.25rem; padding: 0.9rem 1.15rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
     .pay-fine { color: var(--ink-soft); font-size: 0.889rem; margin-top: 1.25rem; }
+    .pay-bank b { display: block; font-size: 0.889rem; }
+    .pay-bank small { display: block; color: var(--ink-soft); font-size: 0.889rem; margin-top: 0.15rem; }
   </style>
 </head>
 <body>
@@ -65,11 +67,20 @@
       </div>
     </div>
 
+    <div class="pay-card">
+      <p class="qs-label">Or pay by bank transfer</p>
+      <div class="pay-bank">
+        <b>FGG Pty Ltd — ANZ</b>
+        <small>BSB 013-132 · Account 156-372-126</small>
+      </div>
+      <p class="pay-fine" style="margin-top:0.8rem">Use your name or business name as the payment reference so it matches to you.</p>
+    </div>
+
     <div class="pay-card" id="intakeCard"></div>
 
     <div class="pay-note" id="payNote" hidden></div>
 
-    <p class="pay-fine">Card payments are processed by Stripe. Nothing is charged until you confirm on the next screen.</p>
+    <p class="pay-fine">Card payments are processed by Stripe — nothing is charged until you confirm on the next screen. Bank transfers go straight to the account above.</p>
   </main>
 
   <script>

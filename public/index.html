@@ -41,7 +41,7 @@
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <canvas id="fluidBg" class="fluid-bg" aria-hidden="true"></canvas>
 
-  <div class="lang-toggle" id="langToggle" role="group" aria-label="language">
+  <div class="lang-toggle" id="langToggle" role="group" aria-label="language" style="display:none">
     <button type="button" data-lang="en" class="on">EN</button>
     <button type="button" data-lang="vi">VI</button>
   </div>
@@ -109,7 +109,7 @@
 
         <div class="feature t11" data-feature="cms">
           <span class="feature-head"><b>Editing</b><em>+$100</em></span>
-          <span class="feature-desc">Edit your site anytime with a portal, or linked spreadsheet</span>
+          <span class="feature-desc">Edit the text, images, prices, posts with a portal or linked spreadsheet.</span>
           <div class="event-demo" onclick="event.stopPropagation()">
             <div class="demo-head">
               <div class="demo-titles">
@@ -117,6 +117,7 @@
                 <span id="evDate" contenteditable="true">Sat 14 Nov</span>
               </div>
               <button class="upload-btn" id="uploadBtn" type="button" title="choose an image">↑</button>
+              <button class="upload-btn upl-del" id="uploadDel" type="button" title="remove image" aria-label="remove image" hidden>✕</button>
             </div>
             <p class="ev-text" id="evText" contenteditable="true">Weekend Event, Tickets $20 (click)</p>
             <img id="demoImg" class="demo-img" alt="" hidden>
@@ -124,8 +125,8 @@
         </div>
 
         <div class="feature t11" data-feature="fancy">
-          <span class="feature-head"><b>Fancy design</b><em>+$200</em></span>
-          <span class="feature-desc">3d objects, designer site, +1 revision.</span>
+          <span class="feature-head"><b>3d Design</b><em>+$200</em></span>
+          <span class="feature-desc">3d objects (three.js, blender), +1 revision.</span>
           <div class="piano-panel" id="pianoPanel" onclick="event.stopPropagation()" hidden>
             <canvas id="piano3d"></canvas>
             <div class="piano-display" id="pianoDisplay">♪ First Love</div>
@@ -139,9 +140,10 @@
         </div>
 
         <div class="feature t11" data-feature="login">
-          <span class="feature-head"><b>Login</b><button type="button" class="info-i" onclick="event.stopPropagation();const p=this.closest('.feature').querySelector('.info-pop');document.querySelectorAll('.info-pop').forEach(q=>{if(q!==p)q.hidden=true});p.hidden=!p.hidden" aria-label="Why a database?">i</button><em>+$150</em></span>
+          <span class="feature-head"><b>Login</b><button type="button" class="info-i" onclick="event.stopPropagation();const p=this.closest('.feature').querySelector('.info-pop');document.querySelectorAll('.info-pop').forEach(q=>{if(q!==p)q.hidden=true});p.hidden=!p.hidden" aria-label="Why a database?">i</button><em>+$100</em></span>
+          <span class="inc-note">(includes database)</span>
           <div class="info-pop" hidden>Accounts need somewhere to live — usernames, passwords, sessions. That’s the Database, and it comes with this.</div>
-          <div class="plain-ex">User Information · Order history · Gated content</div>
+          <div class="plain-ex">User Information · Gated content · Personal History</div>
           <div class="login-demo" onclick="event.stopPropagation()">
             <button class="button small" id="loginSim" type="button">Log In</button>
           </div>
@@ -172,7 +174,8 @@
         </div>
 
         <div class="feature t22" data-feature="shop">
-          <span class="feature-head"><b>Payment</b><button type="button" class="info-i" onclick="event.stopPropagation();const p=this.closest('.feature').querySelector('.info-pop');document.querySelectorAll('.info-pop').forEach(q=>{if(q!==p)q.hidden=true});p.hidden=!p.hidden" aria-label="Why a database?">i</button><em>+$350</em></span>
+          <span class="feature-head"><b>Payment</b><button type="button" class="info-i" onclick="event.stopPropagation();const p=this.closest('.feature').querySelector('.info-pop');document.querySelectorAll('.info-pop').forEach(q=>{if(q!==p)q.hidden=true});p.hidden=!p.hidden" aria-label="Why a database?">i</button><em>+$300</em></span>
+          <span class="inc-note">(includes editing, database, login)</span>
           <div class="info-pop" hidden>Orders need somewhere to live — carts, receipts, history. That’s the Database, and it comes with this.</div>
           <span class="feature-desc">Stripe, saved credit cards, custom products, cart and checkout pages, sort, filter by tags.</span>
           <div class="shop-kinds" onclick="event.stopPropagation()">
@@ -267,13 +270,29 @@
   <script>
   (() => {
     const $ = (id) => document.getElementById(id);
-    const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 100 };
+    const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 50 };
     const BASE = 200, INCLUDED_PAGES = 5, PAGE_PRICE = 50;
 
     const state = { fancy: false, math: false, db: false, cms: false, shop: false, login: false };
     const pages = $('pages');
     let revSessions = 2;
     const auto = new Set();
+
+    // restore package picks when arriving from another journey page
+    // (the dots carry ?ids=&rev=&pages= across p1 <-> p2 <-> p3)
+    (() => {
+      const q = new URLSearchParams(location.search);
+      const ids = (q.get('ids') || '').split(',').filter(Boolean);
+      if (ids.length) {
+        for (const k of Object.keys(state)) state[k] = false;
+        for (const id of ids) if (id in state) state[id] = true;
+      }
+      const rev = parseInt(q.get('rev') || '', 10);
+      if (!isNaN(rev) && rev >= 0) revSessions = rev;
+      const pg = parseInt(q.get('pages') || '', 10);
+      if (!isNaN(pg) && pg >= 1) pages.value = String(Math.min(30, pg));
+      $('revSessions').textContent = revSessions;
+    })();
 
     function money(n) { return '$' + n.toLocaleString('en-AU'); }
 
@@ -331,7 +350,7 @@
       requestAnimationFrame(step);
     }
 
-    const FEATURE_LABELS = { fancy: 'Fancy', math: 'Logic', cms: 'Editing', db: 'Database', shop: 'Payment', login: 'Login' };
+    const FEATURE_LABELS = { fancy: '3d Design', math: 'Logic', cms: 'Editing', db: 'Database', shop: 'Payment', login: 'Login' };
     function update() {
       // dependencies: shop or login -> database required; shop recommends editing + login
       const needDb = state.shop || state.login;
@@ -361,7 +380,7 @@
       for (const id of Object.keys(PRICES)) {
         const em = document.querySelector('[data-feature="' + id + '"] .feature-head em');
         if (!em) continue;
-        if (state[id] && auto.has(id)) { em.textContent = 'included'; continue; }
+        if (state[id]) { em.textContent = '$' + PRICES[id] + ' included'; continue; }
         const bundle = BUNDLES[id] || [id];
         const add = bundle.reduce((s2, d) => s2 + ((state[d] && d !== id) ? 0 : PRICES[d]), 0);
         em.textContent = BUNDLES[id] ? ('+$' + add) : STATIC_LABELS[id];
@@ -465,10 +484,17 @@
           const data = cv.toDataURL('image/jpeg', 0.82);
           demoImg.src = data;
           demoImg.hidden = false;
+          $('uploadDel').hidden = false;
         };
         img.src = reader.result;
       };
       reader.readAsDataURL(file);
+    });
+    $('uploadDel').addEventListener('click', () => {
+      demoImg.src = '';
+      demoImg.hidden = true;
+      $('uploadDel').hidden = true;
+      $('demoImgInput').value = '';
     });
 
     // ---- login state follows the Login panel: click logs in, deselect logs out ----
@@ -704,17 +730,19 @@
       "$100 / 6 mo": "$100 / 6 tháng",
       "Logic": "Tính toán",
       "Math, Calculations. Quote estimators.": "Toán, Tính toán. Ước tính báo giá.",
-      "Fancy design": "Thiết kế cao cấp",
-      "3d objects, designer site, +1 revision.": "Vật thể 3D, trang web kiểu nhà thiết kế, +1 buổi hiệu chỉnh.",
+      "3d Design": "Thiết kế 3D",
+      "(includes database)": "(bao gồm cơ sở dữ liệu)",
+      "(includes editing, database, login)": "(bao gồm chỉnh sửa, cơ sở dữ liệu, đăng nhập)",
+      "3d objects (three.js, blender), +1 revision.": "Vật thể 3D (three.js, blender), +1 buổi hiệu chỉnh.",
       "Editing": "Chỉnh sửa",
-      "Edit your site anytime with a portal, or linked spreadsheet": "Chỉnh sửa trang bất cứ lúc nào qua cổng thông tin hoặc bảng tính liên kết.",
+      "Edit the text, images, prices, posts with a portal or linked spreadsheet.": "Chỉnh sửa văn bản, hình ảnh, giá cả, bài đăng qua cổng thông tin hoặc bảng tính liên kết.",
       "Accounts need somewhere to live — usernames, passwords, sessions. That’s the Database, and it comes with this.": "Tài khoản cần nơi lưu trữ — tên đăng nhập, mật khẩu, phiên đăng nhập. Đó là Database, và nó đi kèm.",
       "Orders need somewhere to live — carts, receipts, history. That’s the Database, and it comes with this.": "Đơn hàng cần nơi lưu trữ — giỏ hàng, biên lai, lịch sử. Đó là Database, và nó đi kèm.",
       "Showcase": "Sự kiện",
       "Sat 14 Nov": "Th 7, 14/11",
       "Weekend Event, Tickets $20 (click)": "Sự kiện cuối tuần. Vé $20 (nhấn)",
       "Login": "Đăng nhập",
-      "User Information · Order history · Gated content": "Thông tin người dùng · Lịch sử đơn hàng · Nội dung riêng",
+      "User Information · Gated content · Personal History": "Thông tin người dùng · Nội dung riêng · Lịch sử cá nhân",
       "Log In": "Đăng nhập",
       "Log Out": "Đăng xuất",
       "Payment": "Thanh toán",

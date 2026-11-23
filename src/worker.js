@@ -14,7 +14,7 @@ function noStore(resp) {
   return new Response(resp.body, { status: resp.status, headers: h });
 }
 
-const AVATARS = ["🙂", "🌟", "💃", "🚀", "🎨", "🦊"];
+const AVATARS = ["🙂", "🌟", "💃", "🚀", "🎨", "🦊", "🔥"];
 
 let dbReady = null;
 async function dashToken(key) {
@@ -41,6 +41,434 @@ async function dashOk(req, env) {
   const m = (req.headers.get("cookie") || "").match(/fgauth=([a-f0-9]{64})/);
   if (!m) return false;
   return safeEq(m[1], await dashToken(env.AUTH_KEY));
+}
+
+function monthMeta(period) {
+  const d = new Date(period + "-01T00:00:00Z");
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  d.setUTCDate(0);
+  return { days: d.getUTCDate() };
+}
+
+function arrays(rows) {
+  const dayTo = (json, idx) => {
+    const a = JSON.parse(json || "[]");
+    return (i) => (a[i] == null ? 0 : a[i]);
+  };
+  return { dayTo };
+}
+
+// Rebuild a month's daily arrays from report_metrics and store as one report_months row.
+async function compactMonth(env, domain, month) {
+  await ensureDb(env);
+  const { days: nDays } = monthMeta(month);
+  const rows = (await env.DB.prepare("SELECT day, clicks, impressions, position, visits, requests, bytes FROM report_metrics WHERE domain = ? AND day >= ? AND day <= ? ORDER BY day")
+    .bind(domain, month + "-01", month + "-" + String(nDays).padStart(2, "0")).all()).results || [];
+  const cl = [], im = [], vs = [], rq = [], by = [];
+  let cClicks = 0, cImpr = 0, cVisits = 0, cReq = 0, cBytes = 0, pSum = 0;
+  for (let i = 0; i < nDays; i++) {
+    const r = rows.find((x) => Number(x.day.slice(8)) === i + 1) || {};
+    cl.push(Number(r.clicks) || 0);
+    im.push(Number(r.impressions) || 0);
+    vs.push(Number(r.visits) || 0);
+    rq.push(Number(r.requests) || 0);
+    by.push(Number(r.bytes) || 0);
+    cClicks += Number(r.clicks) || 0;
+    cImpr += Number(r.impressions) || 0;
+    cVisits += Number(r.visits) || 0;
+    cReq += Number(r.requests) || 0;
+    cBytes += Number(r.bytes) || 0;
+    pSum += (Number(r.position) || 0) * (Number(r.impressions) || 0);
+  }
+  const pos = cImpr > 0 ? pSum / cImpr : 0;
+  await env.DB.prepare("INSERT INTO report_months (domain, month, days, clicks_arr, impressions_arr, visits_arr, requests_arr, bytes_arr, clicks, impressions, visits, requests, bytes, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, month) DO UPDATE SET days = excluded.days, clicks_arr = excluded.clicks_arr, impressions_arr = excluded.impressions_arr, visits_arr = excluded.visits_arr, requests_arr = excluded.requests_arr, bytes_arr = excluded.bytes_arr, clicks = excluded.clicks, impressions = excluded.impressions, visits = excluded.visits, requests = excluded.requests, bytes = excluded.bytes, position = excluded.position")
+    .bind(domain, month, nDays, JSON.stringify(cl), JSON.stringify(im), JSON.stringify(vs), JSON.stringify(rq), JSON.stringify(by), cClicks, cImpr, cVisits, cReq, cBytes, pos).run();
+  return { clicks: cClicks, impressions: cImpr, visits: cVisits, requests: cReq, bytes: cBytes, position: pos, days: nDays };
+}
+
+const fmtB2 = (b) => {
+  if (!b) return "0 B";
+  const f = (x) => x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2);
+  return b >= 1024 ** 3 ? f(b / 1024 ** 3) + " GB" : b >= 1024 ** 2 ? f(b / 1024 ** 2) + " MB" : b >= 1024 ? f(b / 1024) + " KB" : Math.round(b) + " B";
+};
+
+async function renderTrend(env, domain, stat) {
+  const rows = (await env.DB.prepare("SELECT month, clicks, impressions, visits, requests, bytes, position FROM report_months WHERE domain = ? ORDER BY month").bind(domain).all()).results || [];
+  const spd = (await env.DB.prepare("SELECT month, score FROM report_speed WHERE domain = ? AND strategy = 'mobile'").bind(domain).all()).results || [];
+  const scoreBy = {};
+  for (const s of spd) if (s.score) scoreBy[s.month] = s.score;
+  const STATS = { clicks: "clicks", impressions: "impressions", ctr: "CTR", position: "avg position", visits: "visits", requests: "requests", bytes: "bytes served", score: "Pagespeed score" };
+  const key = Object.prototype.hasOwnProperty.call(STATS, stat) ? stat : "clicks";
+  const pts = rows.map((r) => {
+    let v = 0;
+    if (key === "ctr") v = r.impressions > 0 ? (r.clicks / r.impressions) * 100 : 0;
+    else if (key === "position") v = r.position || 0;
+    else if (key === "score") v = scoreBy[r.month] || 0;
+    else v = r[key] || 0;
+    return { m: r.month, v };
+  }).filter((p2) => key !== "score" || p2.v > 0);
+  const fmtV = (v) => key === "bytes" ? fmtB2(v) : key === "ctr" ? v.toFixed(1) + "%" : key === "position" ? v.toFixed(1) : Math.round(v).toLocaleString();
+  const max = Math.max(1, ...pts.map((p2) => p2.v));
+  const peak = pts.reduce((a, p2) => (p2.v > a.v ? p2 : a), { v: 0, m: "" });
+  const bars = pts.map((p2) =>
+    '<div class="bw" title="' + p2.m + " \u2014 " + fmtV(p2.v) + '"><div class="bar" style="height:' + Math.max(2, (p2.v / max) * 100) + '%"></div><span class="lbl">' + p2.m + '</span></div>').join("");
+  const picker = Object.keys(STATS).map((k) => '<a class="' + (k === key ? "on" : "") + '" href="/api/reports/trend?domain=' + domain + '&stat=' + k + '">' + STATS[k] + '</a>').join("");
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>trend \u2014 ' + domain + '</title><style>'
+    + 'body{margin:0;padding:22px 20px;background:#fafafa;color:#22252a;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}'
+    + 'h1{font-size:18px;margin:0 0 2px}.sub{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#8a8f98;margin-bottom:14px}'
+    + '.pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}.pick a{font-size:11.5px;padding:5px 10px;border:1px solid #e4e4e7;border-radius:999px;color:#22252a;text-decoration:none;background:#fff}.pick a.on{background:#22252a;color:#fff;border-color:#22252a}'
+    + '.chart{display:flex;align-items:flex-end;gap:3px;height:190px;padding:8px 2px 0;border-bottom:1px solid #e4e4e7}.bw{flex:1;min-width:8px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.bar{width:100%;background:#22252a;border-radius:2px 2px 0 0}.lbl{font-size:8.5px;color:#8a8f98;margin-top:4px;transform:rotate(-55deg);transform-origin:top center;height:26px}'
+    + '.peak{margin:14px 2px 0;font-size:11px;color:#8a8f98}</style></head><body>'
+    + '<h1>' + domain + '</h1><div class="sub">trend \u2014 by month \u2014 ' + STATS[key] + '</div>'
+    + '<div class="pick">' + picker + '</div>'
+    + (pts.length ? '<div class="chart">' + bars + '</div><div class="peak">peak ' + fmtV(peak.v) + ' (' + peak.m + ')</div>' : '<p class="peak">no data yet</p>')
+    + '</body></html>';
+}
+
+async function buildDigest(env, month, origin) {
+  const doms = ((await env.DB.prepare("SELECT DISTINCT domain FROM report_months WHERE month = ?").bind(month).all()).results || []).map((r) => r.domain);
+  if (!doms.length) return null;
+  const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const nice = MON[Number(month.slice(5, 7)) - 1] + " " + month.slice(0, 4);
+  const cell = (v, l) => '<td style="padding:10px 12px;text-align:right"><div style="font-size:17px;font-weight:700;color:#22252a">' + v + '</div><div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">' + l + '</div></td>';
+  const cards = [];
+  for (const domain of doms) {
+    const r = (await env.DB.prepare("SELECT clicks, impressions, position, visits, requests FROM report_months WHERE domain = ? AND month = ?").bind(domain, month).first()) || {};
+    const sp = (await env.DB.prepare("SELECT score FROM report_speed WHERE domain = ? AND month = ? AND strategy = 'mobile'").bind(domain, month).first()) || {};
+    const clicks = r.clicks || 0, impressions = r.impressions || 0;
+    const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0;
+    const score = sp.score || null;
+    const dot = score == null ? "#8a8f98" : score >= 90 ? "#7e9c82" : score >= 50 ? "#c9963f" : "#b3443c";
+    cards.push(
+      '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
+      + '<tr><td style="padding:14px 16px 2px"><div style="font-size:15px;font-weight:700;color:#22252a">' + domain + '</div>'
+      + (score == null ? "" : '<div style="font-size:12px;font-weight:700;color:' + dot + ';margin-top:2px">speed ' + score + '/100</div>')
+      + '</td></tr>'
+      + '<tr><td><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
+      + cell(clicks.toLocaleString(), "clicks") + cell(impressions.toLocaleString(), "impressions") + cell(ctr.toFixed(1) + "%", "CTR")
+      + '</tr><tr>'
+      + cell(r.position ? r.position.toFixed(1) : "\u2014", "position") + cell((r.visits || 0).toLocaleString(), "visits") + cell((r.requests || 0).toLocaleString(), "requests")
+      + '</tr></table></td></tr>'
+      + '<tr><td style="padding:4px 16px 16px"><a href="' + origin + '/api/reports/view?domain=' + domain + '&period=' + month + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
+      + '</table>');
+  }
+  const html = '<div style="background:#f4f4f5;padding:24px 12px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
+    + '<table role="presentation" width="600" align="center" style="width:100%;max-width:600px;border-collapse:collapse">'
+    + '<tr><td style="padding:0 4px 18px"><div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8a8f98">FGG \u2014 site reports</div>'
+    + '<div style="font-size:22px;font-weight:800;color:#22252a;margin-top:2px">' + nice + '</div></td></tr>'
+    + cards.join("")
+    + '<tr><td style="padding:6px 4px 0;font-size:11px;color:#8a8f98">Monthly digest \u00b7 all sites \u00b7 links open the full report</td></tr>'
+    + '</table></div>';
+  return { subject: "FGG site reports \u2014 " + nice, html };
+}
+
+async function runTick(env, origin, dry) {
+  const now = new Date();
+  const mp = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit" }).formatToParts(now);
+  const yMel = Number(mp.find((x) => x.type === "year").value);
+  const mMel = Number(mp.find((x) => x.type === "month").value);
+  const d = new Date(Date.UTC(yMel, mMel - 2, 1)); // previous Melbourne month
+  const lastMonth = d.toISOString().slice(0, 7);
+  const qMonth = d.getUTCMonth() + 1;
+  const isQuarterEnd = [3, 6, 9, 12].includes(qMonth);
+  const quarter = d.getUTCFullYear() + "-Q" + Math.ceil(qMonth / 3);
+  if (!dry) {
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
+    if (!ins.changes) return { ok: true, skipped: "already ran for " + lastMonth };
+  }
+  const sites = (await env.DB.prepare("SELECT domain, coalesce(report_cadence, 'quarterly') AS cadence, coalesce(email, '') AS email FROM sites").all()).results || [];
+  const doms = new Set(sites.map((s) => s.domain));
+  for (const r of (await env.DB.prepare("SELECT DISTINCT domain FROM report_months").all()).results || []) doms.add(r.domain);
+  const admin = adminSeed(env);
+  const sent = [], notes = [];
+  for (const domain of doms) {
+    const s = sites.find((x) => x.domain === domain) || { cadence: "quarterly", email: "" };
+    if (s.cadence === "off") continue;
+    const period = s.cadence === "monthly" ? lastMonth : (isQuarterEnd ? quarter : null);
+    if (!period) continue;
+    const html = await renderPeriodReport(env, domain, period);
+    if (!html) { notes.push(domain + ": no data for " + period); continue; }
+    const recipients = [...new Set([s.email, ...admin].filter(Boolean))];
+    const subject = "Site report \u2014 " + domain + " \u2014 " + period;
+    const token = crypto.randomUUID();
+    const key = "reports/" + domain + "/" + period + ".html";
+    if (!dry) {
+      await env.FILES.put(key, html).catch(() => {});
+      await env.DB.prepare("INSERT INTO reports (domain, period_start, period_end, recipients, subject, r2_key, token) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(domain, period + "-01", period, recipients.join(","), subject, key, token).run();
+      if (recipients.length && env.RESEND_API_KEY) {
+        await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
+          from: "Frank Gao <frank@frankg.com.au>", to: recipients, subject,
+          html: '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><p>Your site report for <b>' + period + '</b> is ready.</p><p><a href="' + origin + '/reports/' + token + '" style="background:#7e9c82;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700">View the report</a></p></div>',
+        })}).catch(() => {});
+      }
+    }
+    sent.push(domain + " \u2192 " + period);
+  }
+  const digest = await buildDigest(env, lastMonth, origin);
+  if (!dry && digest && admin.length && env.RESEND_API_KEY) {
+    await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
+      from: "Frank Gao <frank@frankg.com.au>", to: admin, subject: digest.subject, html: digest.html,
+    })}).catch(() => {});
+  }
+  return { ok: true, month: lastMonth, quarter: isQuarterEnd ? quarter : null, sent, notes, digestHtml: dry && digest ? digest.html : undefined };
+}
+
+async function renderPeriodReport(env, domain, period) {
+  await ensureDb(env);
+  const C = (t) => (t == null ? 0 : t);
+  let months = [];
+  let label = "";
+  if (period === "current") {
+    const cur = await loadRolling(env, domain, 30);
+    if (!cur) return null;
+    cur.speed = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? ORDER BY month DESC, strategy LIMIT 2").bind(domain).all()).results || [];
+    return htmlReport(env, domain, "Last 30 days (to " + cur.dates[cur.dates.length - 1] + ")", cur, null);
+  }
+  const qm = /^(\d{4})-Q([1-4])$/.exec(period);
+  if (qm) {
+    const yq = Number(qm[1]), qq = Number(qm[2]);
+    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const mk = (yy, q2) => [0, 1, 2].map((i) => yy + "-" + String((q2 - 1) * 3 + 1 + i).padStart(2, "0"));
+    months = mk(yq, qq);
+    label = "Q" + qq + " " + yq + " (" + MON[(qq - 1) * 3] + "\u2013" + MON[(qq - 1) * 3 + 2] + ")";
+    const qCur = await loadMonths(env, domain, months);
+    if (!qCur) return null;
+    qCur.span = 3;
+    qCur.quarterly = true;
+    qCur.monthLinks = months;
+    const sp = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? AND strategy = 'mobile' AND month IN (?, ?, ?)").bind(domain, ...months).all()).results || [];
+    qCur.speed = sp.length ? [{ score: Math.round(sp.reduce((a, x) => a + (x.score || 0), 0) / sp.length),
+      lcp_ms: Math.round(sp.reduce((a, x) => a + (x.lcp_ms || 0), 0) / sp.length),
+      inp_ms: Math.round(sp.reduce((a, x) => a + (x.inp_ms || 0), 0) / sp.length),
+      cls: Math.round(sp.reduce((a, x) => a + (x.cls || 0), 0) / sp.length * 1000) / 1000 }] : [];
+    const pq2 = qq === 1 ? [yq - 1, 4] : [yq, qq - 1];
+    const qPv = await loadMonths(env, domain, mk(pq2[0], pq2[1]));
+    return htmlReport(env, domain, label, qCur, qPv);
+  }
+  if (!/^\d{4}-\d{2}$/.test(period)) return null;
+  months = [period];
+  label = period;
+  const prevMonth = (() => { const d = new Date(period + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  const cur = await loadMonths(env, domain, months);
+  if (cur) cur.speed = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? AND month = ? ORDER BY strategy").bind(domain, period).all()).results || [];
+  const pv = await loadMonths(env, domain, [prevMonth]);
+  return htmlReport(env, domain, label, cur, pv);
+}
+
+async function loadMonths(env, domain, months) {
+  if (!months.length) return null;
+  const inList = months.map(() => "?").join(",");
+  const rows = (await env.DB.prepare("SELECT * FROM report_months WHERE domain = ? AND month IN (" + inList + ") ORDER BY month").bind(domain, ...months).all()).results || [];
+  if (!rows.length) return null;
+  const cl = [], im = [], vs = [], rq = [], dates = [];
+  let clicks = 0, impressions = 0, visits = 0, requests = 0, bytes = 0, pSum = 0;
+  for (const r of rows) {
+    const ca = JSON.parse(r.clicks_arr || "[]"), ia = JSON.parse(r.impressions_arr || "[]"), va = JSON.parse(r.visits_arr || "[]"), ra = JSON.parse(r.requests_arr || "[]");
+    for (let i = 0; i < ca.length; i++) {
+      cl.push(ca[i] || 0); im.push(ia[i] || 0); vs.push(va[i] || 0); rq.push(ra[i] || 0);
+      dates.push(r.month + "-" + String(i + 1).padStart(2, "0"));
+    }
+    clicks += r.clicks; impressions += r.impressions; visits += r.visits; requests += r.requests; bytes += r.bytes; pSum += (r.position || 0) * (r.impressions || 0);
+  }
+  const pts = async (kind, lim) => (await env.DB.prepare("SELECT label, coalesce(SUM(clicks),0) c, coalesce(SUM(impressions),0) i, coalesce(SUM(visits),0) v, CASE WHEN SUM(impressions) > 0 THEN SUM(position * impressions) / SUM(impressions) ELSE 0 END p FROM report_breakdowns WHERE domain = ? AND kind = ? AND month IN (" + inList + ") GROUP BY label ORDER BY v DESC, i DESC LIMIT ?").bind(domain, kind, ...months, lim || 8).all()).results || [];
+  return {
+    months, clicks, impressions, visits, requests, bytes, dates,
+    position: impressions > 0 ? pSum / impressions : 0,
+    daily: { clicks: cl, impressions: im, visits: vs, requests: rq },
+    queries: await pts("query"), pages: await pts("page", 8), devices: await pts("device", 5),
+    countries: await pts("country", 8), cfPages: await pts("cfpage", 8), cfCountries: await pts("cfcountry", 8),
+    usage: (await env.DB.prepare("SELECT coalesce(SUM(requests),0) q, coalesce(SUM(cpu_ms),0) c, coalesce(SUM(bytes),0) b, coalesce(MAX(r2_bytes),0) r2, coalesce(MAX(r2_objects),0) r2o, coalesce(MAX(d1_bytes),0) d1, coalesce(SUM(kv_ops),0) kv, coalesce(MAX(kv_bytes),0) kvb, coalesce(SUM(r2_reads),0) r2r, coalesce(SUM(r2_writes),0) r2w, coalesce(SUM(d1_reads),0) d1r, coalesce(SUM(d1_writes),0) d1w FROM report_usage WHERE domain = ? AND month IN (" + inList + ")").bind(domain, ...months).first()) || {},
+  };
+}
+
+// Rolling "current": 30 day-slots ending at the newest data day — newest bar at the
+// right edge, the window fills leftwards as history accumulates.
+async function loadRolling(env, domain, want) {
+  await ensureDb(env);
+  const maxRow = await env.DB.prepare("SELECT max(day) AS d FROM report_metrics WHERE domain = ?").bind(domain).first().catch(() => null);
+  if (!maxRow || !maxRow.d) return null;
+  const end = new Date(maxRow.d + "T00:00:00Z");
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - (want - 1));
+  const s0 = start.toISOString().slice(0, 10), s1 = maxRow.d;
+  const rows = (await env.DB.prepare("SELECT * FROM report_metrics WHERE domain = ? AND day >= ? AND day <= ? ORDER BY day").bind(domain, s0, s1).all()).results || [];
+  const byDay = {};
+  for (const r of rows) byDay[r.day] = r;
+  const daily = { clicks: [], impressions: [], visits: [], requests: [] };
+  const dates = [];
+  let clicks = 0, impressions = 0, visits = 0, requests = 0, bytes = 0, pSum = 0;
+  for (let i = 0; i < want; i++) {
+    const d = new Date(start);
+    d.setUTCDate(d.getUTCDate() + i);
+    const iso = d.toISOString().slice(0, 10);
+    const r = byDay[iso] || {};
+    const c = Number(r.clicks) || 0, im2 = Number(r.impressions) || 0, v2 = Number(r.visits) || 0, q2 = Number(r.requests) || 0;
+    daily.clicks.push(c); daily.impressions.push(im2); daily.visits.push(v2); daily.requests.push(q2);
+    dates.push(iso);
+    clicks += c; impressions += im2; visits += v2; requests += q2;
+    bytes += Number(r.bytes) || 0;
+    pSum += (Number(r.position) || 0) * im2;
+  }
+  const pts = async (kind, lim) => (await env.DB.prepare("SELECT label, coalesce(SUM(clicks),0) c, coalesce(SUM(impressions),0) i, coalesce(SUM(visits),0) v, CASE WHEN SUM(impressions) > 0 THEN SUM(position * impressions) / SUM(impressions) ELSE 0 END p FROM report_points WHERE domain = ? AND kind = ? AND day >= ? AND day <= ? GROUP BY label ORDER BY v DESC, i DESC LIMIT ?").bind(domain, kind, s0, s1, lim || 8).all()).results || [];
+  return {
+    clicks, impressions, visits, requests, bytes, dates,
+    position: impressions > 0 ? pSum / impressions : 0,
+    daily,
+    queries: await pts("query"), pages: await pts("page", 8), devices: await pts("device", 5),
+    countries: await pts("country", 8), cfPages: await pts("cfpage", 8), cfCountries: await pts("cfcountry", 8),
+    usage: (await env.DB.prepare("SELECT coalesce(SUM(requests),0) q, coalesce(SUM(cpu_ms),0) c, coalesce(SUM(bytes),0) b, coalesce(MAX(r2_bytes),0) r2, coalesce(MAX(r2_objects),0) r2o, coalesce(MAX(d1_bytes),0) d1, coalesce(SUM(kv_ops),0) kv, coalesce(MAX(kv_bytes),0) kvb, coalesce(SUM(r2_reads),0) r2r, coalesce(SUM(r2_writes),0) r2w, coalesce(SUM(d1_reads),0) d1r, coalesce(SUM(d1_writes),0) d1w FROM report_usage WHERE domain = ? AND month >= ? AND month <= ?").bind(domain, s0.slice(0, 7), s1.slice(0, 7)).first()) || {},
+  };
+}
+
+function htmlReport(env, domain, label, cur, pv) {
+  if (!cur) return null;
+  const C = (t) => (t == null ? 0 : t);
+  const ctr = cur.impressions > 0 ? (cur.clicks / cur.impressions * 100).toFixed(1) + "%" : "—";
+  const pos = C(cur.position).toFixed(1);
+  const GB = 1024 * 1024 * 1024;
+  const MB = 1024 * 1024;
+  const fmtBytes = (b) => {
+    if (!b) return "0 B";
+    const f = (x) => x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2);
+    return b >= GB ? f(b / GB) + " GB" : b >= MB ? f(b / MB) + " MB" : b >= 1024 ? f(b / 1024) + " KB" : Math.round(b) + " B";
+  };
+  const span = cur.span || 1;
+  const LQ = (n) => fmtSig(n * span).replace(/\.00?(?= )/, "");
+  const speedPanel = (rws) => {
+    if (!rws || !rws.length) return "";
+    const dot = (v, th) => "<span style=\"color:" + (v <= th[0] ? "#7e9c82" : v <= th[1] ? "#c9963f" : "#b3443c") + "\">●</span>";
+    const s = rws[0];
+    const scd = s.score >= 90 ? "#7e9c82" : s.score >= 50 ? "#c9963f" : "#b3443c";
+    return "<div class=\"panel g\"><h2>PageSpeed <span style=\"font-size:9px;color:#8a8f98\">(Lighthouse, mobile)</span></h2><div class=\"in\"><table>"
+      + "<tr><td>score</td><td class=\"num\">" + s.score + "/100</td><td class=\"num\"><span style=\"color:" + scd + "\">●</span></td></tr>"
+      + "<tr><td>LCP <span style=\"color:#8a8f98\">(biggest object)</span></td><td class=\"num\">" + (s.lcp_ms / 1000).toFixed(1) + " s</td><td class=\"num\">" + dot(s.lcp_ms, [2500, 4000]) + "</td></tr>"
+      + "<tr><td>INP <span style=\"color:#8a8f98\">(tap reaction)</span></td><td class=\"num\">" + s.inp_ms + " ms</td><td class=\"num\">" + dot(s.inp_ms, [200, 500]) + "</td></tr>"
+      + "<tr><td>CLS <span style=\"color:#8a8f98\">(page sliding)</span></td><td class=\"num\">" + s.cls + "</td><td class=\"num\">" + dot(s.cls, [0.1, 0.25]) + "</td></tr>"
+      + "</table></div></div>";
+  };
+  const fmtSig = (v) => {
+    if (!v) return "0";
+    const a = Math.abs(v);
+    const u = a >= 1e9 ? [1e9, " B"] : a >= 1e6 ? [1e6, " M"] : a >= 1e3 ? [1e3, " K"] : [1, ""];
+    const x = v / u[0];
+    return x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2) + u[1];
+  };
+  const rows = (arr, cols) => (arr && arr.length ? arr.map((x) => "<tr>" + cols(x) + "</tr>").join("") : '<tr><td colspan="4" style="color:#8a8f98">— no data —</td></tr>');
+  const bars = (arr) => {
+    const peak = Math.max(1, ...arr);
+    return arr.map((v, i) => '<div class="b" title="day ' + (i + 1) + ": " + v + '" style="height:' + Math.max(3, Math.round(v / peak * 74)) + 'px"></div>').join("");
+  };
+  const peakOf = (arr) => {
+    const p = Math.max(...arr);
+    return { val: p, idx: arr.indexOf(p) };
+  };
+  const mkDiv = (dates, i, color) => {
+    if (!dates || i <= 0) return "";
+    const m = dates[i].slice(0, 7), pm = dates[i - 1].slice(0, 7);
+    if (m === pm) return "";
+    const nm = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m.slice(5, 7)) - 1];
+    return '<div class="mdiv" style="border-color:' + color + '"><i>' + nm + "</i></div>";
+  };
+  const spark = (arr, color, dates) => {
+    const peak = Math.max(1, ...arr);
+    return '<div class="spark" style="--bar:' + color + '"><div class="plot">' + arr.map((v, i) => mkDiv(dates, i, color) + '<div class="b" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + v + '" style="height:' + Math.max(2, (v / peak) * 100).toFixed(1) + '%"></div>').join("") + "</div></div>";
+  };
+  // nested: green impression bar with a black click-bar overlaying its bottom clicks/impressions fraction
+  const nested = (impr, clicks, dates) => {
+    const peak = Math.max(1, ...impr);
+    return '<div class="spark nested"><div class="plot">' + impr.map((iv, i) => {
+      const cv = clicks[i] || 0;
+      const h = Math.max(2, (iv / peak) * 100);
+      const frac = iv > 0 ? Math.min(1, cv / iv) : 0;
+      return mkDiv(dates, i, "#9dc4a3") + '<div class="bwrap" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + cv + " clicks / " + iv + ' impressions"><div class="b impr" style="height:' + h.toFixed(1) + '%"></div><div class="b clk" style="height:' + (frac * h).toFixed(1) + '%"></div></div>';
+    }).join("") + "</div></div>";
+  };
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Site report — ${domain} — ${label}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; color: #22252a; background: #fff; padding: 28px 22px 34px; }
+  .sheet { max-width: 1100px; margin: 0 auto; }
+  .kick { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #8a8f98; display: flex; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 26px; letter-spacing: -0.01em; margin: 6px 0 2px; }
+  .period { font-size: 12px; color: #6b7280; margin-bottom: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { border: 1.5px solid #22252a; padding: 8px 10px; }
+  .kpi.g { border-top: 4px solid #9dc4a3; }
+  .kpi.c { border-top: 4px solid #e9b38c; }
+  .kpi .l { font-size: 9.5px; letter-spacing: 0.13em; text-transform: uppercase; color: #8a8f98; }
+  .kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .cols { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(3, 1fr); } }
+  .panel { border: 1.5px solid #22252a; margin-bottom: 14px; }
+  .panel h2 { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 6px 10px; border-bottom: 1.5px solid #22252a; }
+  .panel.g h2 { background: #b8d8be; }
+  .panel.c h2 { background: #f6dcc4; }
+  .panel .in { padding: 8px 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td { padding: 3px 2px; border-bottom: 1px solid #e6e8eb; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.sub { padding-left: 14px; color: #6b7280; }
+  th { font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #8a8f98; text-align: left; padding: 3px 2px; }
+  th.num { text-align: right; }
+  .spark { display: flex; align-items: stretch; gap: 2px; height: 168px; padding: 10px 2px 0; }
+  .spark .b { flex: 1; background: var(--bar, #22252a); min-width: 3px; }
+  .spark.nested { align-items: stretch; }
+  .plot { flex: 1; display: flex; align-items: flex-end; gap: 2px; }
+  .bwrap { flex: 1; min-width: 3px; height: 100%; position: relative; display: flex; align-items: flex-end; }
+  .bwrap .b.impr { background: #9dc4a3; width: 100%; }
+  .bwrap .b.clk { background: #22252a; width: 100%; position: absolute; left: 0; bottom: 0; }
+  .mdiv { flex: 0 0 14px; border-left: 1px dashed; position: relative; }
+  .mdiv i { position: absolute; top: -8px; left: 2px; font-size: 8px; font-style: normal; color: #8a8f98; letter-spacing: .05em; }
+  .sparkx { display: flex; justify-content: space-between; font-size: 9px; color: #8a8f98; padding: 3px 2px 2px; }
+  footer { margin-top: 14px; border-top: 1.5px solid #22252a; padding-top: 7px; display: flex; justify-content: space-between; font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #8a8f98; }
+</style></head><body><div class="sheet">
+  <div class="kick"><b>SITE REPORT</b><span>generated ${new Date().toISOString().slice(0, 10)}</span><span style="color:#6b7280">Google ~2d delay · Cloudflare live</span></div>
+  <h1>${domain}</h1>
+  ${cur.monthLinks ? '<div class="meta" style="margin:2px 0 0">months: ' + cur.monthLinks.map((m) => '<a href="/api/reports/view?domain=' + domain + '&period=' + m + '" style="color:#7e9c82">' + m + '</a>').join(' · ') + '</div>' : ''}
+  <div class="period">${label}${pv ? " · vs previous" : ""}</div>
+  <div class="kpis">
+    <div class="kpi g"><div class="l">Search clicks</div><div class="v">${cur.clicks}</div></div>
+    <div class="kpi g"><div class="l">Impressions</div><div class="v">${cur.impressions.toLocaleString()}</div></div>
+    <div class="kpi g"><div class="l">Click rate</div><div class="v">${ctr}</div></div>
+    <div class="kpi g"><div class="l">Avg position</div><div class="v">${pos}</div></div>
+    <div class="kpi c"><div class="l">Visits</div><div class="v">${cur.visits.toLocaleString()}</div></div>
+    <div class="kpi c"><div class="l">Requests</div><div class="v">${cur.requests.toLocaleString()}</div></div>
+  </div>
+  <div class="cols">
+    <div>
+      <div class="panel g"><h2>Search by day</h2><div class="in">
+        ${nested(cur.daily.impressions, cur.daily.clicks, cur.dates)}
+        <div class="sparkx"><span>impressions (green) with clicks (black) inside</span><span>peak ${peakOf(cur.daily.impressions).val} impr · ${peakOf(cur.daily.clicks).val} clicks (${cur.dates[peakOf(cur.daily.impressions).idx]})</span></div></div></div>
+      <div class="panel g"><h2>Search — top queries</h2><div class="in"><table><tr><th>query</th><th class="num">clicks</th><th class="num">impr.</th><th class="num">pos</th></tr>${rows(cur.queries, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.c) + '</td><td class="num">' + C(x.i).toLocaleString() + '</td><td class="num">' + C(x.p).toFixed(0) + "</td>")}</table></div></div>
+      <div class="panel g"><h2>Search — top pages</h2><div class="in"><table><tr><th>page</th><th class="num">clicks</th><th class="num">impr.</th></tr>${rows(cur.pages, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.c) + '</td><td class="num">' + C(x.i).toLocaleString() + "</td>")}</table></div></div>
+      <div class="panel g"><h2>Devices</h2><div class="in"><table><tr><th>device</th><th class="num">clicks</th><th class="num">impr.</th></tr>${rows(cur.devices, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.c) + '</td><td class="num">' + C(x.i).toLocaleString() + "</td>")}</table></div></div>
+      <div class="panel g"><h2>Countries</h2><div class="in"><table><tr><th>country</th><th class="num">clicks</th><th class="num">impr.</th></tr>${rows(cur.countries, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.c) + '</td><td class="num">' + C(x.i).toLocaleString() + "</td>")}</table></div></div>
+      ${speedPanel(cur.speed)}
+    </div>
+    <div>
+      <div class="panel c"><h2>Visits by day <span style="font-size:9px;color:#8a8f98">(incl. scanners)</span></h2><div class="in">
+        ${spark(cur.daily.visits, "#22252a", cur.dates)}<div class="sparkx"><span>visits</span><span>peak ${peakOf(cur.daily.visits).val} (${cur.dates[peakOf(cur.daily.visits).idx]})</span></div></div></div>
+      <div class="panel c"><h2>Top pages — traffic</h2><div class="in"><table><tr><th>page</th><th class="num">visits</th></tr>${rows(cur.cfPages, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.v).toLocaleString() + "</td>")}</table></div></div>
+      <div class="panel c"><h2>Countries — traffic</h2><div class="in"><table><tr><th>country</th><th class="num">visits</th></tr>${rows(cur.cfCountries, (x) => "<td>" + x.label + '</td><td class="num">' + C(x.v).toLocaleString() + "</td>")}</table></div></div>
+      <div class="panel c"><h2>Workers — usage</h2><div class="in"><table><tr><th>metric</th><th class="num">used</th><th class="num">${cur.quarterly ? "quarterly" : "monthly"}</th><th class="num">%</th></tr>
+        <tr><td>bytes served</td><td class="num">${fmtBytes(C(cur.bytes))}</td><td class="num">no limit</td><td class="num">egress free</td></tr>
+        <tr><td>invocations</td><td class="num">${fmtSig(C(cur.usage.q))}</td><td class="num">${LQ(10000000)}</td><td class="num">${(C(cur.usage.q) / (10000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td>CPU</td><td class="num">${fmtSig(C(cur.usage.c))} ms</td><td class="num">${LQ(30000000)} ms</td><td class="num">${(C(cur.usage.c) / (30000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td>R2</td><td class="num">${fmtBytes(C(cur.usage.r2))}</td><td class="num">10 GB</td><td class="num">${(C(cur.usage.r2) / (10 * GB) * 100).toFixed(3)}%</td></tr>
+        <tr><td class="sub">R2 reads</td><td class="num">${fmtSig(C(cur.usage.r2r))}</td><td class="num">${LQ(10000000)}</td><td class="num">${(C(cur.usage.r2r) / (10000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td class="sub">R2 writes</td><td class="num">${fmtSig(C(cur.usage.r2w))}</td><td class="num">${LQ(1000000)}</td><td class="num">${(C(cur.usage.r2w) / (1000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td>D1${cur.usage.d1x ? ' <span style="color:#8a8f98">(' + cur.usage.d1x + ')</span>' : ""}</td><td class="num">${fmtBytes(C(cur.usage.d1))}</td><td class="num">5 GB</td><td class="num">${(C(cur.usage.d1) / (5 * GB) * 100).toFixed(3)}%</td></tr>
+        <tr><td class="sub">D1 rows read</td><td class="num">${fmtSig(C(cur.usage.d1r))}</td><td class="num">${LQ(25000000000)}</td><td class="num">${(C(cur.usage.d1r) / (25000000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td class="sub">D1 rows written</td><td class="num">${fmtSig(C(cur.usage.d1w))}</td><td class="num">${LQ(50000000)}</td><td class="num">${(C(cur.usage.d1w) / (50000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td>KV</td><td class="num">${fmtSig(C(cur.usage.kv))} ops</td><td class="num">${LQ(11000000)}</td><td class="num">${(C(cur.usage.kv) / (11000000 * span) * 100).toFixed(3)}%</td></tr>
+        <tr><td class="sub">KV storage</td><td class="num">${fmtBytes(C(cur.usage.kvb))}</td><td class="num">1 GB</td><td class="num">${(C(cur.usage.kvb) / GB * 100).toFixed(3)}%</td></tr>
+      </table></div></div>
+    </div>
+  </div>
+  <footer><span>site-report · ${label.toLowerCase()}</span><span>search = Google · traffic = Cloudflare (bots excluded)</span></footer>
+</div></body></html>`;
 }
 
 async function keyOk(req, env) {
@@ -134,6 +562,23 @@ function ensureDb(env) {
       await env.DB.exec("CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', amount INTEGER NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', session_id TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT (datetime('now')), paid_at TEXT)");
       await env.DB.exec("CREATE TABLE IF NOT EXISTS sites (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, domain TEXT NOT NULL UNIQUE, build_amount INTEGER NOT NULL DEFAULT 200, build_paid_at TEXT, care_amount INTEGER NOT NULL DEFAULT 200, care_from TEXT, created_at TEXT DEFAULT (datetime('now')))");
       await env.DB.exec("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, domain TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL, recipients TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '', r2_key TEXT NOT NULL DEFAULT '', sent_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_metrics (domain TEXT NOT NULL, day TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, day))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_points (domain TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, PRIMARY KEY (domain, day, kind, label))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_usage (domain TEXT NOT NULL, month TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, cpu_ms REAL NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, r2_bytes INTEGER NOT NULL DEFAULT 0, r2_objects INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, month))");
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN r2_bytes INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN r2_objects INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN d1_bytes INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN kv_ops INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN kv_bytes INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN r2_reads INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN r2_writes INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN d1_reads INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("ALTER TABLE report_usage ADD COLUMN d1_writes INTEGER NOT NULL DEFAULT 0").catch(() => {});
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_speed (domain TEXT NOT NULL, month TEXT NOT NULL, strategy TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, lcp_ms INTEGER NOT NULL DEFAULT 0, inp_ms INTEGER NOT NULL DEFAULT 0, cls REAL NOT NULL DEFAULT 0, fixes TEXT NOT NULL DEFAULT '', PRIMARY KEY (domain, month, strategy))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_ticks (month TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_months (domain TEXT NOT NULL, month TEXT NOT NULL, days INTEGER NOT NULL DEFAULT 30, clicks_arr TEXT NOT NULL DEFAULT '[]', impressions_arr TEXT NOT NULL DEFAULT '[]', visits_arr TEXT NOT NULL DEFAULT '[]', requests_arr TEXT NOT NULL DEFAULT '[]', bytes_arr TEXT NOT NULL DEFAULT '[]', clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, PRIMARY KEY (domain, month))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS report_breakdowns (domain TEXT NOT NULL, month TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, PRIMARY KEY (domain, month, kind, label))");
+      await env.DB.exec("ALTER TABLE sites ADD COLUMN report_cadence TEXT NOT NULL DEFAULT 'quarterly'").catch(() => {});
       await env.DB.exec("ALTER TABLE reports ADD COLUMN token TEXT NOT NULL DEFAULT ''").catch(() => {});
       await env.DB.exec("UPDATE reports SET token = lower(hex(randomblob(8))) WHERE token = ''").catch(() => {});
       await env.DB.exec("UPDATE sites SET care_amount = 100 WHERE care_amount = 200 AND domain IN ('ggagency.com.au', 'lumidance.com.au')").catch(() => {});
@@ -387,6 +832,168 @@ export default {
         await ensureDb(env);
         const rows = await env.DB.prepare("SELECT email, domain FROM sites WHERE care_from IS NOT NULL AND care_from != '' ORDER BY domain").all();
         return json({ ok: true, sites: (rows && rows.results) || [] });
+      }
+      if (url.pathname === "/api/reports/metrics" && req.method === "POST") {
+        if (!(await keyOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const domain = String(d.domain || "").trim().toLowerCase();
+        if (!domain || !Array.isArray(d.days)) return json({ error: "bad request" }, 400);
+        let n = 0;
+        for (const row of d.days) {
+          const day = String(row.day || "").slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+          await env.DB.prepare("INSERT INTO report_metrics (domain, day, clicks, impressions, position, visits, requests, bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, day) DO UPDATE SET clicks = excluded.clicks, impressions = excluded.impressions, position = excluded.position, visits = excluded.visits, requests = excluded.requests, bytes = excluded.bytes")
+            .bind(domain, day, Number(row.clicks) || 0, Number(row.impressions) || 0, Number(row.position) || 0, Number(row.visits) || 0, Number(row.requests) || 0, Number(row.bytes) || 0).run();
+          n++;
+        }
+        if (Array.isArray(d.points)) {
+          const repl = new Set();
+          for (const pt of d.points) {
+            const day = String(pt.day || "").slice(0, 10);
+            const kind = String(pt.kind || "").slice(0, 12);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(day) && kind) repl.add(day + "|" + kind);
+          }
+          for (const key of repl) {
+            const [day, kind] = key.split("|");
+            await env.DB.prepare("DELETE FROM report_points WHERE domain = ? AND day = ? AND kind = ?").bind(domain, day, kind).run();
+          }
+          for (const pt of d.points) {
+            const day = String(pt.day || "").slice(0, 10);
+            const kind = String(pt.kind || "").slice(0, 12);
+            const label = String(pt.label || "").slice(0, 200);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !kind || !label) continue;
+            await env.DB.prepare("INSERT INTO report_points (domain, day, kind, label, clicks, impressions, visits, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, day, kind, label) DO UPDATE SET clicks = excluded.clicks, impressions = excluded.impressions, visits = excluded.visits, position = excluded.position")
+              .bind(domain, day, kind, label, Number(pt.clicks) || 0, Number(pt.impressions) || 0, Number(pt.visits) || 0, Number(pt.position) || 0).run();
+          }
+        }
+        if (Array.isArray(d.usage)) {
+          for (const u of d.usage) {
+            const month = String(u.month || "").slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(month)) continue;
+            await env.DB.prepare("INSERT INTO report_usage (domain, month, requests, cpu_ms, bytes, r2_bytes, r2_objects, d1_bytes, kv_ops, kv_bytes, r2_reads, r2_writes, d1_reads, d1_writes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, month) DO UPDATE SET requests = excluded.requests, cpu_ms = excluded.cpu_ms, bytes = excluded.bytes, r2_bytes = excluded.r2_bytes, r2_objects = excluded.r2_objects, d1_bytes = excluded.d1_bytes, kv_ops = excluded.kv_ops, kv_bytes = excluded.kv_bytes, r2_reads = excluded.r2_reads, r2_writes = excluded.r2_writes, d1_reads = excluded.d1_reads, d1_writes = excluded.d1_writes")
+              .bind(domain, month, Number(u.requests) || 0, Number(u.cpu_ms) || 0, Number(u.bytes) || 0, Number(u.r2_bytes) || 0, Number(u.r2_objects) || 0, Number(u.d1_bytes) || 0, Number(u.kv_ops) || 0, Number(u.kv_bytes) || 0, Number(u.r2_reads) || 0, Number(u.r2_writes) || 0, Number(u.d1_reads) || 0, Number(u.d1_writes) || 0).run();
+          }
+        }
+        if (Array.isArray(d.speed)) {
+          for (const s of d.speed) {
+            const sm = String(s.month || "").slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(sm)) continue;
+            await env.DB.prepare("INSERT INTO report_speed (domain, month, strategy, score, lcp_ms, inp_ms, cls, fixes) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, month, strategy) DO UPDATE SET score = excluded.score, lcp_ms = excluded.lcp_ms, inp_ms = excluded.inp_ms, cls = excluded.cls, fixes = excluded.fixes")
+              .bind(domain, sm, String(s.strategy || "mobile"), Number(s.score) || 0, Number(s.lcp_ms) || 0, Number(s.inp_ms) || 0, Number(s.cls) || 0, String(s.fixes || "").slice(0, 300)).run();
+          }
+        }
+        // write-time compaction: tally every touched month into report_months + breakdowns
+        const touched = new Set();
+        for (const row of d.days) {
+          const day = String(row.day || "").slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(day)) touched.add(day.slice(0, 7));
+        }
+        for (const pt of (d.points || [])) {
+          const day = String(pt.day || "").slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(day)) touched.add(day.slice(0, 7));
+        }
+        for (const m of touched) await compactMonth(env, domain, m);
+        // breakdowns: re-sum each touched month's report_points -> report_breakdowns (idempotent)
+        for (const m of touched) {
+          await env.DB.prepare("DELETE FROM report_breakdowns WHERE domain = ? AND month = ?").bind(domain, m).run();
+          await env.DB.prepare("INSERT INTO report_breakdowns (domain, month, kind, label, clicks, impressions, visits, position) SELECT ?, ?, kind, label, SUM(clicks), SUM(impressions), SUM(visits), CASE WHEN SUM(impressions) > 0 THEN SUM(position * impressions) / SUM(impressions) ELSE 0 END FROM report_points WHERE domain = ? AND day >= ? AND day <= ? GROUP BY kind, label").bind(domain, m, domain, m + "-01", m + "-31").run();
+        }
+        return json({ ok: true, days: n });
+      }
+      if (url.pathname === "/api/reports/compact" && req.method === "POST") {
+        // materialize a month's report immediately (no waiting for the fortnight)
+        const who = await adminOk(req, env).catch(() => null);
+        if (!who && !(await keyOk(req, env))) return json({ error: "unauthorized" }, 401);
+        const d = await req.json().catch(() => ({}));
+        const domain = String(d.domain || "").trim().toLowerCase();
+        const month = String(d.month || "").slice(0, 7);
+        if (!domain || !/^\d{4}-\d{2}$/.test(month)) return json({ error: "bad request" }, 400);
+        await compactMonth(env, domain, month);
+        await env.DB.prepare("DELETE FROM report_breakdowns WHERE domain = ? AND month = ?").bind(domain, month).run();
+        await env.DB.prepare("INSERT INTO report_breakdowns (domain, month, kind, label, clicks, impressions, visits, position) SELECT ?, ?, kind, label, SUM(clicks), SUM(impressions), SUM(visits), CASE WHEN SUM(impressions) > 0 THEN SUM(position * impressions) / SUM(impressions) ELSE 0 END FROM report_points WHERE domain = ? AND day >= ? AND day <= ? GROUP BY kind, label").bind(domain, month, domain, month + "-01", month + "-31").run();
+        return json({ ok: true, domain, month });
+      }
+      if (url.pathname === "/api/reports/periods" && req.method === "GET") {
+        if (!(await keyOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const rows = await env.DB.prepare("SELECT domain, min(month) AS first, max(month) AS last, count(*) AS n FROM report_months GROUP BY domain ORDER BY domain").all();
+        return json({ ok: true, periods: (rows && rows.results) || [] });
+      }
+      if (url.pathname === "/api/reports/trend" && req.method === "GET") {
+        const isAdmin = !!(await adminOk(req, env).catch(() => null));
+        const domain = String(url.searchParams.get("domain") || "").trim().toLowerCase();
+        const stat = String(url.searchParams.get("stat") || "clicks");
+        let allowed = isAdmin || (await keyOk(req, env));
+        if (!allowed && domain) {
+          let email = null;
+          if (env.BETTER_AUTH_SECRET && env.GOOGLE_CLIENT_ID) {
+            const sess = await getAuth(env).api.getSession({ headers: req.headers }).catch(() => null);
+            if (sess && sess.user) email = String(sess.user.email || "").toLowerCase();
+          }
+          if (email) {
+            await ensureDb(env);
+            const mine = await env.DB.prepare("SELECT count(*) AS n FROM sites WHERE lower(email) = ? AND domain = ?").bind(email, domain).first().catch(() => null);
+            allowed = !!(mine && mine.n > 0);
+          }
+        }
+        if (!allowed || !domain) return json({ error: "unauthorized" }, 401);
+        return new Response(await renderTrend(env, domain, stat), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (url.pathname === "/api/reports/tick" && req.method === "POST") {
+        const who = (await adminOk(req, env).catch(() => null)) || ((await keyOk(req, env)) ? { email: "machine" } : null);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        return json(await runTick(env, url.origin, !!d.dry));
+      }
+      if (url.pathname === "/api/reports/view" && req.method === "GET") {
+        const isAdmin = !!(await adminOk(req, env).catch(() => null));
+        const domain = String(url.searchParams.get("domain") || "").trim().toLowerCase();
+        const period = String(url.searchParams.get("period") || "current");
+        let allowed = isAdmin || (await keyOk(req, env));
+        if (!allowed) {
+          let email = null;
+          if (env.BETTER_AUTH_SECRET && env.GOOGLE_CLIENT_ID) {
+            const sess = await getAuth(env).api.getSession({ headers: req.headers }).catch(() => null);
+            if (sess && sess.user) email = String(sess.user.email || "").toLowerCase();
+          }
+          if (email && domain) {
+            await ensureDb(env);
+            const mine = await env.DB.prepare("SELECT count(*) AS n FROM sites WHERE lower(email) = ? AND domain = ?").bind(email, domain).first().catch(() => null);
+            allowed = !!(mine && mine.n > 0);
+          }
+        }
+        if (!allowed) return json({ error: "unauthorized" }, 401);
+        const html = await renderPeriodReport(env, domain, period);
+        if (!html) return json({ error: "no data" }, 404);
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (url.pathname === "/api/sites/cadence" && req.method === "POST") {
+        const who = await adminOk(req, env).catch(() => null);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const domain = String(d.domain || "").trim().toLowerCase();
+        const cadence = String(d.cadence || "quarterly");
+        if (!domain || !["off", "monthly", "quarterly"].includes(cadence)) return json({ error: "bad request" }, 400);
+        await env.DB.prepare("UPDATE sites SET report_cadence = ? WHERE domain = ?").bind(cadence, domain).run();
+        return json({ ok: true, domain, cadence });
+      }
+      if (url.pathname === "/api/reports/periods-view" && req.method === "GET") {
+        // client-facing: months available for the caller's sites (used by dashboard)
+        const isAdmin = !!(await adminOk(req, env).catch(() => null));
+        let email = null;
+        if (!isAdmin && env.BETTER_AUTH_SECRET && env.GOOGLE_CLIENT_ID) {
+          const sess = await getAuth(env).api.getSession({ headers: req.headers }).catch(() => null);
+          if (sess && sess.user) email = String(sess.user.email || "").toLowerCase();
+        }
+        if (!isAdmin && !email) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const rows = isAdmin
+          ? (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence FROM report_months m GROUP BY m.domain ORDER BY m.domain").all()).results || []
+          : (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence FROM report_months m WHERE m.domain IN (SELECT domain FROM sites WHERE lower(email) = ?) GROUP BY m.domain ORDER BY m.domain").bind(email).all()).results || [];
+        return json({ ok: true, periods: rows, admin: !!isAdmin });
       }
       if (url.pathname === "/api/reports/archive" && req.method === "POST") {
         const isAdmin = !!(await adminOk(req, env).catch(() => null));
