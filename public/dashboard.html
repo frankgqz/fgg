@@ -221,7 +221,7 @@
       <h3>Sites</h3>
       <div class="dwrap">
         <table class="dtable"><thead><tr>
-          <th>Website</th><th>Client</th><th>Web pkg</th><th>Care</th><th>Till</th><th>Revision</th><th>Edit</th><th>Reports</th><th>Visitors 30d</th><th>Search 30d</th><th>Email</th>
+          <th>Website</th><th>Client</th><th>Web pkg</th><th>Care</th><th>Till</th><th>Revision</th><th>Edit</th><th>Time</th><th>Reports</th><th>Visitors 30d</th><th>Search 30d</th><th>Email</th>
         </tr></thead><tbody id="stab"><tr><td colspan="12" class="empty">no sites yet</td></tr></tbody></table>
       </div>
       <div class="dadd">
@@ -454,6 +454,18 @@
             '<div class="pop" id="log' + i2 + '"><input class="cellin" id="logA' + i2 + '" type="number" min="1" placeholder="$"><input class="cellin" id="logN' + i2 + '" placeholder="note"><input class="cellin" id="logD' + i2 + '" type="date"><button class="chip-x" data-logsav="' + i2 + '">save</button></div></td></tr>';
         }).join('') || '<tr><td colspan="9" class="empty">no clients yet</td></tr>';
       }
+      function hfmt(m) { m = Math.round(m || 0); const h = Math.floor(m / 60), r = m % 60; return h ? (h + 'h' + (r ? ' ' + r + 'm' : '')) : (r + 'm'); }
+      function timeRows(s) {
+        const rows = s.time_rows || [];
+        let cyc = '';
+        if (s.care_from) {
+          const a = String(s.care_from).slice(0, 7);
+          const b = new Date(Date.UTC(Number(a.slice(0, 4)), Number(a.slice(5, 7)) - 1 + 5, 1)).toISOString().slice(0, 7);
+          const sum = rows.filter((x) => x.month >= a && x.month <= b).reduce((n, x) => n + (x.minutes || 0), 0);
+          cyc = '<div><b>care cycle ' + hfmt(sum) + '</b></div>';
+        }
+        return cyc + (rows.map((x) => '<div>' + x.month + ' \u00b7 ' + hfmt(x.minutes) + '</div>').join('') || 'no time yet');
+      }
       function renderSites() {
         $('stab').innerHTML = SITES.map((s, i2) => {
           const cad = String(s.report_cadence || 'quarterly');
@@ -469,11 +481,15 @@
             '<td><span class="cell ' + (dueSoon(s.care_from) ? 'chip-x warn' : 'empty') + '" data-t="s" data-i="' + i2 + '" data-k="care_from">' + tillOf(s.care_from) + '</span></td>' +
             '<td><button class="chip-x' + (s.revision_state === 'used' ? '' : ' on') + '" data-chip="revision_state" data-t="s" data-i="' + i2 + '">' + (s.revision_state === 'used' ? 'used' : 'free revision') + '</button></td>' +
             '<td><button class="chip-x' + (ed === 'open' ? ' warn' : ed === 'done' ? ' on' : '') + '" data-chip="edit_state" data-t="s" data-i="' + i2 + '">' + ed + '</button></td>' +
+            '<td style="position:relative"><button class="chip-x" data-time="-15" data-t="s" data-i="' + i2 + '">\u2212</button>' +
+            '<span class="popc" data-pop="time' + i2 + '">' + hfmt(s.time_total) + '</span>' +
+            '<button class="chip-x" data-time="15" data-t="s" data-i="' + i2 + '">+</button>' +
+            '<div class="pop" id="time' + i2 + '">' + timeRows(s) + '</div></td>' +
             '<td style="position:relative"><span class="popc" data-pop="rep' + i2 + '">' + (e2(s.last_month) || 'no reports') + '</span>' +
             '<div class="pop" id="rep' + i2 + '">' + links + '</div></td>' +
             '<td>' + kfmt(s.visitors30) + '</td><td>' + kfmt(s.clicks30) + '</td>' +
             '<td><select class="cad-sel" data-i="' + i2 + '"><option value="off"' + (cad === 'off' ? ' selected' : '') + '>off</option><option value="monthly"' + (cad === 'monthly' ? ' selected' : '') + '>monthly</option><option value="quarterly"' + (cad === 'quarterly' ? ' selected' : '') + '>quarterly</option></select><br><span class="empty">\u2192 ' + (e2(s.email) || 'admin') + '</span></td></tr>';
-        }).join('') || '<tr><td colspan="11" class="empty">no sites yet</td></tr>';
+        }).join('') || '<tr><td colspan="12" class="empty">no sites yet</td></tr>';
         document.querySelectorAll('.cad-sel').forEach((sel) => sel.addEventListener('change', () => {
           const s = SITES[Number(sel.dataset.i)]; if (s) { s.report_cadence = sel.value; saveSite(s); }
         }));
@@ -556,6 +572,14 @@
           const c = CLIENTS[i2]; if (!c) return;
           const body = { email: c.email, amount: $('logA' + i2).value, note: $('logN' + i2).value, date: $('logD' + i2).value };
           fetch('/api/payments-manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+            .then((r) => r.json()).then((j) => { if (j && j.ok) loadTables(); }).catch(() => {});
+          return;
+        }
+        const tbtn = ev.target.closest && ev.target.closest('[data-time]');
+        if (tbtn) {
+          const i2 = Number(tbtn.dataset.i), s = SITES[i2]; if (!s) return;
+          const delta = Number(tbtn.dataset.time);
+          fetch('/api/site-time', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ domain: s.domain, delta: delta }) })
             .then((r) => r.json()).then((j) => { if (j && j.ok) loadTables(); }).catch(() => {});
           return;
         }

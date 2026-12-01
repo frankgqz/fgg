@@ -618,6 +618,7 @@ async function ensureDb(env) {
       await env.DB.exec("ALTER TABLE sites ADD COLUMN edit_state TEXT NOT NULL DEFAULT 'none'").catch(() => {});
       await env.DB.exec("ALTER TABLE sites ADD COLUMN edit_note TEXT NOT NULL DEFAULT ''").catch(() => {});
       await env.DB.exec("CREATE TABLE IF NOT EXISTS clients (email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', business TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'paying', created_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS site_time (domain TEXT NOT NULL, month TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, month))");
       await env.DB.exec("ALTER TABLE clients ADD COLUMN status TEXT NOT NULL DEFAULT 'paying'").catch(() => {});
       await env.DB.exec("ALTER TABLE reports ADD COLUMN token TEXT NOT NULL DEFAULT ''").catch(() => {});
       await env.DB.exec("UPDATE reports SET token = lower(hex(randomblob(8))) WHERE token = ''").catch(() => {});
@@ -1101,6 +1102,14 @@ export default {
           const m = await env.DB.prepare("SELECT max(month) AS m FROM report_months WHERE domain = ?").bind(r.domain).first();
           r.last_month = (m && m.m) || "";
         }
+        const tm = (await env.DB.prepare("SELECT domain, month, minutes FROM site_time ORDER BY month DESC").all()).results || [];
+        const nowMo = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).slice(0, 7);
+        for (const r of rows) {
+          const mine = tm.filter((x) => x.domain === r.domain).slice(0, 12);
+          r.time_rows = mine;
+          r.time_total = mine.reduce((n, x) => n + (x.minutes || 0), 0);
+          r.time_month = (mine.find((x) => x.month === nowMo) || {}).minutes || 0;
+        }
         return json({ ok: true, sites: rows });
       }
       if (url.pathname === "/api/sites-table" && req.method === "POST") {
@@ -1113,6 +1122,19 @@ export default {
         await env.DB.prepare("INSERT INTO sites (email, domain, build_amount, build_paid_at, care_amount, care_from, revision_state, edit_state, edit_note, report_cadence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain) DO UPDATE SET email = excluded.email, build_amount = excluded.build_amount, build_paid_at = excluded.build_paid_at, care_amount = excluded.care_amount, care_from = excluded.care_from, revision_state = excluded.revision_state, edit_state = excluded.edit_state, edit_note = excluded.edit_note, report_cadence = excluded.report_cadence")
           .bind(String(d.email || "").trim().toLowerCase(), domain, Math.round(Number(d.build_amount) || 0), String(d.build_paid_at || "").slice(0, 10), Math.round(Number(d.care_amount) || 0), String(d.care_from || "").slice(0, 10), st(d.revision_state, ["unused", "used"]), st(d.edit_state, ["none", "open", "done"]), String(d.edit_note || "").slice(0, 120), st(d.report_cadence, ["off", "monthly", "quarterly"])).run();
         return json({ ok: true, domain });
+      }
+      if (url.pathname === "/api/site-time" && req.method === "POST") {
+        const who = await tblOk(req, env);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const domain = String(d.domain || "").trim().toLowerCase();
+        const delta = Math.round(Number(d.delta) || 0);
+        if (!domain || !delta || Math.abs(delta) > 1440) return json({ error: "bad request" }, 400);
+        const month = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).slice(0, 7);
+        await env.DB.prepare("INSERT INTO site_time (domain, month, minutes) VALUES (?, ?, ?) ON CONFLICT(domain, month) DO UPDATE SET minutes = MAX(0, minutes + excluded.minutes)")
+          .bind(domain, month, Math.max(0, delta)).run();
+        return json({ ok: true, domain, month, delta });
       }
       if (url.pathname === "/api/sites/cadence" && req.method === "POST") {
         const who = await adminOk(req, env).catch(() => null);
