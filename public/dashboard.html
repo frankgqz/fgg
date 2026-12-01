@@ -396,6 +396,7 @@
     });
 
     $('dashLogin').addEventListener('click', async () => {
+      $('loginMsg').textContent = '';
       const r = await fetch('/api/dash-login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -403,8 +404,9 @@
       });
       const j = await r.json();
       if (j.ok) {
+        $('loginMsg').textContent = '';
         if (safeBack !== '/dashboard') location.replace(safeBack);
-        else { $('loginCard').hidden = true; load(); }
+        else { $('loginCard').hidden = true; load(); loadTables(); }
       }
       else $('loginMsg').textContent = 'nope';
     });
