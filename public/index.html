@@ -76,12 +76,12 @@
 
         <div class="feature locked">
           <span class="feature-head"><b>Standard</b><em>$200</em></span>
-          <div class="plain-ex">Custom design · Media · Gallery · Draft + Revision process · Receiving emails · Desktop and Mobile optimized · Fast & secure · SEO setup · Form · Dynamic page elements · UI polish · Favicon</div>
+          <div class="plain-ex">Custom design · Media · Gallery · Draft + Revisions · Email Inbox · Mobile and Desktop optimized · SEO · Forms</div>
         </div>
 
         <div class="feature locked">
           <span class="feature-head"><b>Care</b><em>$100 / 6 mo</em></span>
-          <div class="plain-ex">Domain · Hosting · Backups · Security · Quarterly Traffic Reports · Code access · Half-yearly revision included</div>
+          <div class="plain-ex"><span>Domain · Hosting · Code + history</span> · <button type="button" class="rep-link" id="careReport">Reports</button> · <span>Security · Direct contact · Half-yearly revision</span></div>
         </div>
 
         <div class="feature selected default-on">
@@ -151,7 +151,7 @@
 
         <div class="feature t22" data-feature="db">
           <span class="feature-head"><b>Database</b><em>+$50</em></span>
-          <span class="feature-desc">Persistent info. Submissions · Listings · RSVPs · Inventory · Search · Match History · Comments · Settings.</span>
+          <span class="feature-desc">Persistent info. Submissions · Listings · RSVPs · Inventory · Search · Match History · Comments · Settings · Database backup.</span>
           <div class="wall" onclick="event.stopPropagation()">
             <div class="wall-top">
               <div class="avatar-row" id="avatarRow">
@@ -235,6 +235,10 @@
           <h5>Lumi Dance Studio</h5>
         </article>
 
+        <div class="feature t11" data-feature="outbox">
+          <span class="feature-head"><b>Email Outbox</b><em>+$50</em></span>
+          <span class="feature-desc">Setup to your Resend / Google Workspace</span>
+        </div>
       </div>
     </section>
 
@@ -265,15 +269,23 @@
     </div>
   </div>
 
+  <div class="work-detail" id="reportPop" hidden>
+    <div class="work-detail-card" style="max-width:62rem">
+      <h5>Search Traffic and Speed Report</h5>
+      <iframe id="reportFrame" title="Search Traffic and Speed Report" style="width:100%;height:65vh;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>
+      <p class="wd-actions"><button class="button small" id="reportClose" type="button">close</button></p>
+    </div>
+  </div>
+
   <input type="file" id="demoImgInput" accept="image/*" hidden>
 
   <script>
   (() => {
     const $ = (id) => document.getElementById(id);
-    const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 50 };
+    const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 50, outbox: 50 };
     const BASE = 200, INCLUDED_PAGES = 5, PAGE_PRICE = 50;
 
-    const state = { fancy: false, math: false, db: false, cms: false, shop: false, login: false };
+    const state = { fancy: false, math: false, db: false, cms: false, shop: false, login: false, outbox: false };
     const pages = $('pages');
     let revSessions = 2;
     const auto = new Set();
@@ -350,7 +362,7 @@
       requestAnimationFrame(step);
     }
 
-    const FEATURE_LABELS = { fancy: '3d Design', math: 'Logic', cms: 'Editing', db: 'Database', shop: 'Payment', login: 'Login' };
+    const FEATURE_LABELS = { fancy: '3d Design', math: 'Logic', cms: 'Editing', db: 'Database', shop: 'Payment', login: 'Login', outbox: 'Email Outbox' };
     function update() {
       // dependencies: shop or login -> database required; shop recommends editing + login
       const needDb = state.shop || state.login;
@@ -375,7 +387,7 @@
 
       // panel prices: plain tiles stay fixed; Login + Payment show the true
       // change-in price = the whole mandatory bundle minus what is already on
-      const STATIC_LABELS = { fancy: '+$200', math: '+$50', db: '+$50', cms: '+$100' };
+      const STATIC_LABELS = { fancy: '+$200', math: '+$50', db: '+$50', cms: '+$100', outbox: '+$50' };
       const BUNDLES = { login: ['login', 'db'], shop: ['shop', 'login', 'cms', 'db'] };
       for (const id of Object.keys(PRICES)) {
         const em = document.querySelector('[data-feature="' + id + '"] .feature-head em');
@@ -709,6 +721,18 @@
       } catch { /* wall offline */ }
     });
 
+    // ---- Care report popover (the live quarterly report, demoed publicly) ----
+    $('careReport').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fr = $('reportFrame');
+      if (!fr.src) fr.src = '/reports/demo';
+      $('reportPop').hidden = false;
+      document.body.classList.add('modal-open');
+    });
+    const closeReportPop = () => { $('reportPop').hidden = true; document.body.classList.remove('modal-open'); };
+    $('reportClose').addEventListener('click', closeReportPop);
+    $('reportPop').addEventListener('click', (e) => { if (e.target === $('reportPop')) closeReportPop(); });
+
     // ---- language toggle (EN / VI) ----
     const VI = {
   "Log in": "Đăng nhập",
@@ -719,9 +743,14 @@
       "See Packages": "Xem các gói",
       "Select included packages": "Chọn các gói đi kèm",
       "Standard": "Tiêu chuẩn",
-      "Custom design · Media · Gallery · Draft + Revision process · Receiving emails · Desktop and Mobile optimized · Fast & secure · SEO setup · Form · Dynamic page elements · UI polish · Favicon": "Thiết kế riêng · Media · Thư viện ảnh · Quy trình nháp + hiệu chỉnh · Nhận email · Tối ưu máy tính & điện thoại · Nhanh & bảo mật · SEO setup · Form · Thành phần động · Tinh chỉnh giao diện · Favicon",
+      "Custom design · Media · Gallery · Draft + Revisions · Email Inbox · Mobile and Desktop optimized · SEO · Forms": "Thiết kế riêng · Media · Thư viện ảnh · Bản nháp + Hiệu chỉnh · Hộp thư · Tối ưu điện thoại & máy tính · SEO · Biểu mẫu",
       "Care": "Chăm sóc",
-      "Domain · Hosting · Backups · Security · Quarterly Traffic Reports · Code access · Half-yearly revision included": "Tên miền · Hosting · Sao lưu · Bảo mật · Báo cáo lưu lượng hằng quý · Mã nguồn · Hiệu chỉnh mỗi 6 tháng (bao gồm)",
+      "Domain · Hosting · Code + history": "Tên miền · Hosting · Mã nguồn + lịch sử",
+      "Reports": "Báo cáo",
+      "Email Outbox": "Hộp thư đi",
+      "Setup to your Resend / Google Workspace": "Thiết lập qua Resend / Google Workspace của bạn",
+      "Search Traffic and Speed Report": "Báo cáo lưu lượng tìm kiếm và tốc độ",
+      "Security · Direct contact · Half-yearly revision": "Bảo mật · Liên hệ trực tiếp · Hiệu chỉnh mỗi 6 tháng",
       "Revision": "Hiệu chỉnh",
       "included, draft design edit process. ~1hr a session.": "bao gồm, quy trình nháp – thiết kế – sửa. ~1 giờ mỗi buổi.",
       "sessions": "buổi",
@@ -767,7 +796,7 @@
       "completed": "hoàn thành",
       "logins · progress · gated content": "đăng nhập · tiến độ · nội dung riêng",
       "Database": "Cơ sở dữ liệu",
-      "Persistent info. Submissions · Listings · RSVPs · Inventory · Search · Match History · Comments · Settings.": "Dữ liệu lưu trữ. Đơn gửi · Danh sách · RSVPs · Tồn kho · Tìm kiếm · Lịch sử đấu · Bình luận · Cài đặt.",
+      "Persistent info. Submissions · Listings · RSVPs · Inventory · Search · Match History · Comments · Settings · Database backup.": "Dữ liệu lưu trữ. Đơn gửi · Danh sách · RSVPs · Tồn kho · Tìm kiếm · Lịch sử đấu · Bình luận · Cài đặt · Sao lưu cơ sở dữ liệu.",
       "🌟 signed in": "🌟 đã đăng nhập",
       "Send": "Gửi",
       "comments": "bình luận",

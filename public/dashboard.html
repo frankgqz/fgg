@@ -11,17 +11,91 @@
     .dash { max-width: 52rem; margin: 0 auto; padding: 5rem 1.25rem 6rem; }
     .dash-section { margin-top: 2.25rem; }
     .dash-section h3 { margin-bottom: 0.65rem; }
-    .dash h1 { margin-bottom: 0.75rem; font-size: 2.027rem; }
+    .dash h1 { max-width: 24rem; margin: 0 auto 0.75rem; font-size: 2.027rem; }
     .login-card {
-      border: 1px solid var(--line); border-radius: 16px; padding: 1.5rem;
-      background: var(--surface); margin: 1.75rem 0; max-width: 24rem;
+      border: 1px solid var(--line); border-radius: 18px;
+      padding: 1.9rem 1.75rem 1.55rem; background: var(--surface);
+      margin: 2.25rem auto; max-width: 24rem; text-align: center;
+      box-shadow: 0 1px 2px rgba(20, 20, 40, 0.05), 0 12px 32px -12px rgba(20, 20, 40, 0.14);
     }
+    .lc-lede { color: var(--ink-soft); margin: 0 0 1.15rem; font-size: 0.95rem; line-height: 1.55; }
+    .lc-google {
+      display: flex; align-items: center; justify-content: center; gap: 0.65rem;
+      width: 100%; height: 2.65rem; padding: 0 1rem; border-radius: 999px;
+      border: 1px solid var(--line); background: #ffffff; color: #1f2226;
+      font: inherit; font-weight: 600; cursor: pointer;
+      transition: box-shadow 150ms ease, transform 150ms ease;
+    }
+    .lc-google:hover { box-shadow: 0 6px 18px rgba(20, 20, 40, 0.14); transform: translateY(-1px); }
+    .lc-google svg { width: 18px; height: 18px; }
+    .lc-or {
+      display: flex; align-items: center; gap: 0.85rem; margin: 1.15rem 0;
+      color: var(--ink-soft); font-size: 0.74rem; letter-spacing: 0.12em; text-transform: uppercase;
+    }
+    .lc-or::before, .lc-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .lc-row { display: flex; gap: 0.5rem; align-items: stretch; }
+    .lc-row .button {
+      white-space: nowrap; height: 2.42rem; padding: 0 1rem;
+      border-radius: 10px; font-size: 0.875rem;
+      background: var(--ink, #22252a); color: var(--paper, #fff);
+      border: 0; box-shadow: none; align-self: center;
+    }
+    .lc-row input { flex: 1; min-width: 0; margin: 0; }
+    .lc-backup { margin-top: 0.95rem; }
+    .lc-backup summary {
+      cursor: pointer; color: var(--ink-soft); font-size: 0.82rem;
+      list-style: none; text-align: center;
+    }
+    .lc-backup summary::-webkit-details-marker { display: none; }
+    .lc-backup summary::after { content: " ▾"; }
+    .lc-backup[open] summary::after { content: " ▴"; }
+    .lc-backup .lc-row { margin-top: 0.55rem; }
     .login-card input {
-      width: 100%; padding: 0.75rem 0.95rem; border: 1px solid var(--line);
-      border-radius: 12px; background: var(--paper); color: var(--ink);
-      font: inherit; margin: 0.75rem 0;
+      width: 100%; padding: 0.52rem 0.85rem; border: 1px solid var(--line);
+      border-radius: 10px; background: var(--paper); color: var(--ink);
+      font: inherit; font-size: 0.925rem; margin: 0.55rem 0;
     }
 
+    .dwrap { overflow-x: auto; }
+    .dtable { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .dtable th {
+      text-align: left; font-weight: 500; font-size: 0.78rem;
+      color: var(--ink-soft); padding: 0.45rem 0.65rem; border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    .dtable td { padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .dtable tr:hover td { background: rgba(126, 156, 130, 0.06); }
+    .dadd {
+      display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+      margin-top: 0.75rem; padding: 0.65rem; border: 1px dashed var(--line); border-radius: 12px;
+    }
+    .dadd input {
+      padding: 0.45rem 0.7rem; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--paper); color: var(--ink); font: inherit; font-size: 0.85rem; min-width: 8.5rem;
+    }
+    .chip-x {
+      cursor: pointer; border: 1px solid var(--line); background: var(--paper);
+      color: var(--ink-soft); border-radius: 999px; padding: 0.14rem 0.65rem;
+      font: inherit; font-size: 0.78rem; white-space: nowrap;
+    }
+    .chip-x.on { border-color: var(--accent, #7e9c82); color: var(--accent, #7e9c82); }
+    .chip-x.warn { border-color: #c2703c; color: #c2703c; }
+    .popc { cursor: pointer; border-bottom: 1px dotted var(--ink-soft); white-space: nowrap; }
+    .pop {
+      display: none; position: absolute; z-index: 30; margin-top: 0.3rem;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(20, 20, 40, 0.16); padding: 0.65rem 0.85rem;
+      min-width: 12rem; font-size: 0.82rem;
+    }
+    .pop.open { display: block; }
+    .pop a { display: block; padding: 0.22rem 0; }
+    .rowbtn { cursor: pointer; border: 0; background: none; color: var(--ink-soft); font: inherit; }
+    .cell:hover { background: rgba(126, 156, 130, 0.12); border-radius: 4px; cursor: text; }
+    .cell[contenteditable="true"] { outline: 2px solid var(--accent, #7e9c82); border-radius: 4px; background: var(--paper); }
+    .cellin {
+      width: 100%; margin: 0.2rem 0; padding: 0.35rem 0.55rem; border: 1px solid var(--line);
+      border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 0.82rem;
+    }
     .pay-section { margin-top: 2.25rem; }
     .pay-row {
       display: flex; gap: 0.65rem; align-items: baseline; flex-wrap: wrap;
@@ -88,14 +162,22 @@
     <h1>Dashboard</h1>
 
     <div class="login-card" id="loginCard" hidden>
-      <b>Sign in</b>
-      <button class="button" id="googleBtn" type="button" style="margin:0.9rem 0 0.55rem">Sign in with Google</button>
-      <input type="email" id="mailEmail" placeholder="or your email — get a login link" autocomplete="email">
-      <button class="button small" id="magicBtn" type="button">Email me a login link</button>
-      <details style="margin-top:0.65rem">
-        <summary class="empty" style="cursor:pointer">backup key</summary>
-        <input type="password" id="dashKey" placeholder="dashboard key" autocomplete="current-password">
-        <button class="button small" id="dashLogin" type="button">Enter</button>
+      <p class="lc-lede">Sign in to see your site, payments and reports.</p>
+      <button class="lc-google" id="googleBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.66-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.09 3.57-5.17 3.57-8.81z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.08 7.93-2.91l-3.87-3c-1.08.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A11.99 11.99 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.29 14.29A7.19 7.19 0 0 1 4.91 12c0-.8.14-1.57.38-2.29v-3.1H1.29a12 12 0 0 0 0 10.78l4-3.1z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.69 1.29 6.61l4 3.1C6.23 6.88 8.88 4.77 12 4.77z"/></svg>
+        Sign in with Google
+      </button>
+      <div class="lc-or"><span>or</span></div>
+      <div class="lc-row">
+        <input type="email" id="mailEmail" placeholder="your email" autocomplete="email">
+        <button class="button small" id="magicBtn" type="button">Send link</button>
+      </div>
+      <details class="lc-backup">
+        <summary>backup key</summary>
+        <div class="lc-row">
+          <input type="password" id="dashKey" placeholder="dashboard key" autocomplete="current-password">
+          <button class="button small" id="dashLogin" type="button">Enter</button>
+        </div>
       </details>
       <p class="empty" id="loginMsg"></p>
     </div>
@@ -110,28 +192,22 @@
       <div class="strip">
         <div class="strip-body" id="sitesList"><p class="empty">no sites yet</p></div>
       </div>
-      <div class="pay-gen" id="siteForm">
-        <input type="email" id="siteEmail" placeholder="client email">
-        <input type="text" id="siteDomain" placeholder="domain (ggagency.com.au)">
-        <input type="number" id="siteBuild" placeholder="build $" min="0" step="1" value="200">
-        <input type="date" id="siteBuildPaid" title="build paid">
-        <input type="number" id="siteCare" placeholder="care $/y" min="0" step="1" value="200">
-        <input type="date" id="siteCareFrom" title="care from">
-        <button class="button small" id="siteAdd" type="button">Add site</button>
-        <p class="empty" id="siteMsg"></p>
-      </div>
     </section>
 
-    <div id="app" hidden>
+    <section class="dash-section" id="adminClients" hidden>
       <h3>Clients</h3>
-      <div class="stats" id="stats"></div>
-      <div class="strips" id="clients"></div>
-    </div>
-    <p class="empty" id="loading">loading…</p>
-    <section class="dash-section pay-section" id="paySection" hidden>
-      <h3>Payments</h3>
-      <div class="strip open">
-        <div class="strip-body" id="payList"><p class="empty">no payments yet</p></div>
+      <div class="dwrap">
+        <table class="dtable"><thead><tr>
+          <th>Status</th><th>Name</th><th>Business</th><th>Email</th><th>Phone</th><th>Sites</th><th>Picks</th><th>Total paid</th><th>Log $</th>
+        </tr></thead><tbody id="ctab"><tr><td colspan="9" class="empty">no clients yet</td></tr></tbody></table>
+      </div>
+      <div class="dadd">
+        <input id="cName" placeholder="name">
+        <input id="cBiz" placeholder="business">
+        <input id="cEmail" type="email" placeholder="email">
+        <input id="cPhone" placeholder="phone">
+        <button class="button small" id="cAdd" type="button">Add client</button>
+        <span class="empty" id="cMsg"></span>
       </div>
       <div class="pay-gen">
         <input type="number" id="genAmount" min="1" max="20000" step="1" placeholder="Amount in $">
@@ -141,12 +217,31 @@
       </div>
     </section>
 
-    <section class="dash-section pay-section" id="repSection" hidden>
-      <h3>Reports</h3>
-      <div class="strip open">
-        <div class="strip-body" id="repBrowse"><p class="empty">no report data yet</p></div>
+    <section class="dash-section" id="adminSites" hidden>
+      <h3>Sites</h3>
+      <div class="dwrap">
+        <table class="dtable"><thead><tr>
+          <th>Website</th><th>Client</th><th>Web pkg</th><th>Care</th><th>Till</th><th>Revision</th><th>Edit</th><th>Reports</th><th>Visitors 30d</th><th>Search 30d</th><th>Email</th>
+        </tr></thead><tbody id="stab"><tr><td colspan="12" class="empty">no sites yet</td></tr></tbody></table>
+      </div>
+      <div class="dadd">
+        <input id="sDomain" placeholder="domain">
+        <input id="sEmail" placeholder="client email">
+        <input id="sBuild" type="number" min="0" step="1" value="200" title="web package $" style="max-width:6.5rem">
+        <input id="sBuildPaid" type="date" title="web paid">
+        <input id="sCare" type="number" min="0" step="1" value="100" title="care $" style="max-width:6.5rem">
+        <input id="sCareFrom" type="date" title="care from">
+        <button class="button small" id="sAdd" type="button">Add site</button>
+        <span class="empty" id="sMsg"></span>
       </div>
     </section>
+
+    <div id="app" hidden>
+      <h3>Leads</h3>
+      <div class="stats" id="stats"></div>
+      <div class="strips" id="clients"></div>
+    </div>
+    <p class="empty" id="loading">loading…</p>
   </main>
 
   <script>
@@ -226,8 +321,7 @@
           $('loginCard').hidden = true;
           $('loading').textContent = 'signed in as ' + String(me.user.email || '').replace(/[<>&"]/g, '') + ' — orders, invoices and revisions will show up here';
           $('loading').hidden = false;
-          loadReports();
-        } else {
+            } else {
           setAuthLabel('Log in', null);
           $('loginCard').hidden = false;
         }
@@ -237,7 +331,8 @@
       if (!j.ok) {
         $('loginCard').hidden = false;
         setAuthLabel('Log in', null);
-        $('loginMsg').textContent = j.error || 'could not load';
+        console.warn('auth check:', j.error || '');
+        $('loginMsg').textContent = "couldn't check your session — try again";
         return;
       }
       $('app').hidden = false;
@@ -248,49 +343,6 @@
         '<span>updated ' + esc(j.now) + '</span>' +
         '<span>via ' + esc((j.user && j.user.email) === 'key' ? 'backup key' : ((j.user && j.user.email) || '—')) + '</span>';
       $('clients').innerHTML = j.clients.map(clientStrip).join('') || '<p class="empty">no clients yet</p>';
-      loadReports();
-    }
-
-    async function loadReports() {
-      const pv = await fetch('/api/reports/periods-view').then((x) => x.json()).catch(() => null);
-      const escR = (x) => String(x || '').replace(/[<>&"]/g, '');
-      const haveBrowser = pv && pv.ok && Array.isArray(pv.periods) && pv.periods.length;
-      if (!haveBrowser) return;
-      $('repSection').hidden = false;
-      if (haveBrowser) {
-        $('repBrowse').innerHTML = pv.periods.map((x) => {
-          const dom = escR(x.domain);
-          const months = [];
-          let d = String(x.first || '').slice(0, 7);
-          const last = String(x.last || '').slice(0, 7);
-          while (d && d <= last && months.length < 36) { months.push(d); const dt = new Date(d + '-01T00:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() + 1); d = dt.toISOString().slice(0, 7); }
-          const monthOpts = months.slice().reverse().map((m) => '<option value="' + m + '">' + m + '</option>').join('');
-          const qOf = (m) => String(m).slice(0, 4) + '-Q' + (Math.floor((Number(String(m).slice(5, 7)) - 1) / 3) + 1);
-          const quarters = [];
-          let qv = qOf(x.first || '');
-          const qLast = qOf(x.last || '');
-          while (qv && qv <= qLast && quarters.length < 20) {
-            quarters.push(qv);
-            const yq = Number(qv.slice(0, 4)), qq = Number(qv.slice(6));
-            qv = qq === 4 ? (yq + 1) + '-Q1' : yq + '-Q' + (qq + 1);
-          }
-          const qOpts = quarters.slice().reverse().map((q2) => '<option value="' + q2 + '">' + q2 + '</option>').join('');
-          const ddM = '<select class="per-sel" data-domain="' + dom + '"><option value="">Month \u25be</option>' + monthOpts + '</select>';
-          const ddQ = '<select class="per-sel" data-domain="' + dom + '"><option value="">Quarter \u25be</option>' + qOpts + '</select>';
-          const trend = '<a class="button small" href="/api/reports/trend?domain=' + dom + '" target="_blank" rel="noopener">Trends</a>';
-          const cadence = String(x.cadence || 'quarterly');
-          const picker = pv.admin ? '<select class="cad-sel" data-domain="' + dom + '"><option value="off"' + (cadence === 'off' ? ' selected' : '') + '>email: off</option><option value="monthly"' + (cadence === 'monthly' ? ' selected' : '') + '>email: monthly</option><option value="quarterly"' + (cadence === 'quarterly' ? ' selected' : '') + '>email: quarterly</option></select>' : '';
-          return '<div class="pay-row" style="flex-wrap:wrap"><b>' + dom + '</b>' +
-            '<a class="button small" href="/api/reports/view?domain=' + dom + '&period=current" target="_blank" rel="noopener">Current (30d)</a> ' + ddM + ' ' + ddQ + ' ' + trend + ' ' + picker + '</div>';
-        }).join('');
-                document.querySelectorAll('.cad-sel').forEach((s) => s.addEventListener('change', () => {
-          fetch('/api/sites/cadence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ domain: s.dataset.domain, cadence: s.value }) }).catch(() => {});
-        }));
-        document.querySelectorAll('.per-sel').forEach((s) => s.addEventListener('change', () => {
-          if (s.value) window.open('/api/reports/view?domain=' + encodeURIComponent(s.dataset.domain) + '&period=' + encodeURIComponent(s.value), '_blank', 'noopener');
-          s.value = '';
-        }));
-      }
     }
 
     const authCtl = $('authCtl');
@@ -300,6 +352,7 @@
         try { await fetch('/api/auth/sign-out', { method: 'POST' }); } catch {}
         try { await fetch('/api/dash-logout', { method: 'POST' }); } catch {}
         $('app').hidden = true;
+        ['meSection', 'sitesSection', 'adminClients', 'adminSites'].forEach((id) => { $(id).hidden = true; });
         $('loginCard').hidden = false;
         $('loginMsg').textContent = '';
         setAuthLabel('Log in', null);
@@ -359,78 +412,189 @@
     load();
   </script>
   <script>
-    // payments: what people have paid + a link maker for new requests
     (function () {
       const $ = (id) => document.getElementById(id);
-      fetch('/api/payments').then((r) => r.json()).then((j) => {
-        if (!j || !j.ok) return;
-        const rows = j.payments || [];
-        $('paySection').hidden = false;
-        if (!rows.length) return;
-        const paid = rows.filter((x) => x.status === 'paid');
-        const sum = paid.reduce((a, x) => a + (x.amount || 0), 0);
-        const esc = (x) => String(x || '').replace(/[<>&"]/g, '');
-        $('payList').innerHTML =
-          '<div class="pay-row"><b>$' + sum + '</b> paid · ' + paid.length + ' payments · ' + (rows.length - paid.length) + ' pending</div>' +
-          rows.map((x) => {
-            const when = String(x.paid_at || x.created_at || '').slice(0, 10);
-            return '<div class="pay-row"><b>$' + (x.amount || 0) + '</b><span>' + (esc(x.note) || esc(x.mode)) + '</span>' +
-              '<span>' + esc(x.email || x.name || '—') + '</span>' +
-              '<span class="st' + (x.status === 'paid' ? ' paid' : '') + '">' + esc(x.status) + ' · ' + when + '</span></div>';
-          }).join('');
-      }).catch(() => {});
-      const careRenews = (from) => {
-        if (!from) return '—';
-        const d = new Date(from);
-        d.setMonth(d.getMonth() + 6);
-        return 'renews ' + d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+      // ---- admin tables: Clients + Sites (one surface, popovers off the cells) ----
+      const e2 = (x) => String(x ?? '').replace(/[<>&"]/g, '');
+      const kfmt = (n) => n >= 1000 ? String((n / 1000).toFixed(1)).replace(/\.0$/, '') + 'k' : String(n || 0);
+      const tillOf = (from) => {
+        if (!from) return '\u2014';
+        const d = new Date(from + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 6);
+        return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' });
       };
-      const siteRow = (x) => {
-        const esc = (v) => String(v || '—').replace(/[<>&"]/g, '');
-        return '<div class="pay-row"><b>' + esc(x.domain) + '</b>' +
-          '<span>build $' + (x.build_amount || 0) + ' · paid ' + esc(x.build_paid_at || '—') + '</span>' +
-          '<span class="st paid">care $' + (x.care_amount || 0) + '/6mo · ' + careRenews(x.care_from) + '</span></div>';
+      const dueSoon = (from) => {
+        if (!from) return false;
+        const d = new Date(from + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 6);
+        return (d - Date.now()) < 30 * 86400000;
       };
-      const renderAdminSites = (rows) => {
-        const by = {};
-        rows.forEach((x) => { (by[x.email] = by[x.email] || []).push(x); });
-        $('sitesList').innerHTML = Object.keys(by).map((em) =>
-          '<div class="pay-row"><b>' + em.replace(/[<>&"]/g, '') + '</b><span>' + by[em].length + ' site' + (by[em].length > 1 ? 's' : '') + '</span></div>' +
-          by[em].map(siteRow).join('')
-        ).join('');
-        $('sitesSection').hidden = false;
+      const monthList = (last) => {
+        const out = []; let d = String(last || '').slice(0, 7);
+        for (let i2 = 0; d && i2 < 6; i2++) {
+          out.push(d);
+          const dt = new Date(d + '-01T00:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() - 1); d = dt.toISOString().slice(0, 7);
+        }
+        return out;
       };
-      fetch('/api/sites').then((r) => r.ok ? r.json() : null).then((j) => {
-        if (j && j.ok) {
-          renderAdminSites(j.sites || []);
-          $('siteAdd').addEventListener('click', () => {
-            const body = {
-              email: $('siteEmail').value,
-              domain: $('siteDomain').value,
-              build_amount: $('siteBuild').value,
-              build_paid_at: $('siteBuildPaid').value,
-              care_amount: $('siteCare').value,
-              care_from: $('siteCareFrom').value,
-            };
-            fetch('/api/sites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-              .then((r) => r.json()).then((jj) => {
-                $('siteMsg').textContent = jj && jj.ok ? 'added' : (jj && jj.error) || 'could not add';
-                if (jj && jj.ok) return fetch('/api/sites').then((r2) => r2.json()).then((j2) => renderAdminSites(j2.sites || []));
-              }).catch(() => { $('siteMsg').textContent = 'could not add'; });
-          });
-        } else {
+      let CLIENTS = [], SITES = [];
+      function renderClients() {
+        $('ctab').innerHTML = CLIENTS.map((c, i2) => {
+          const pays = (c.payments || []).map((x) => '<div>' + e2(x.paid_at || '').slice(0, 10) + ' \u00b7 $' + (x.amount || 0) + ' \u00b7 ' + (e2(x.note) || e2(x.mode)) + '</div>').join('');
+          const st = String(c.status || 'paying');
+          return '<tr>' +
+            '<td><button class="chip-x' + (st === 'lead' ? ' warn' : ' on') + '" data-chip="status" data-t="c" data-i="' + i2 + '">' + st + '</button></td>' +
+            '<td><span class="cell" data-t="c" data-i="' + i2 + '" data-k="name">' + e2(c.name) + '</span></td>' +
+            '<td><span class="cell" data-t="c" data-i="' + i2 + '" data-k="business">' + e2(c.business) + '</span></td>' +
+            '<td><span class="cell" data-t="c" data-i="' + i2 + '" data-k="email">' + e2(c.email) + '</span></td>' +
+            '<td><span class="cell" data-t="c" data-i="' + i2 + '" data-k="phone">' + e2(c.phone) + '</span></td>' +
+            '<td>' + (c.sites || []).map(e2).join('<br>') + '</td>' +
+            '<td>' + (c.has_picks ? '<button class="chip-x" data-picks="' + i2 + '">picks</button><div class="pop" id="picks' + i2 + '"></div>' : '<span class="empty">\u2014</span>') + '</td>' +
+            '<td style="position:relative"><span class="popc" data-pop="pay' + i2 + '">$' + (c.total_paid || 0) + '</span>' +
+            '<div class="pop" id="pay' + i2 + '">' + (pays || 'no payments yet') + '</div></td>' +
+            '<td style="position:relative"><button class="chip-x" data-logc="' + i2 + '">+</button>' +
+            '<div class="pop" id="log' + i2 + '"><input class="cellin" id="logA' + i2 + '" type="number" min="1" placeholder="$"><input class="cellin" id="logN' + i2 + '" placeholder="note"><input class="cellin" id="logD' + i2 + '" type="date"><button class="chip-x" data-logsav="' + i2 + '">save</button></div></td></tr>';
+        }).join('') || '<tr><td colspan="9" class="empty">no clients yet</td></tr>';
+      }
+      function renderSites() {
+        $('stab').innerHTML = SITES.map((s, i2) => {
+          const cad = String(s.report_cadence || 'quarterly');
+          const links = '<a href="/api/reports/view?domain=' + e2(s.domain) + '&period=current" target="_blank" rel="noopener">Current (30d)</a>' +
+            monthList(s.last_month).map((mo) => '<a href="/api/reports/view?domain=' + e2(s.domain) + '&period=' + mo + '" target="_blank" rel="noopener">' + mo + '</a>').join('') +
+            '<a href="/api/reports/trend?domain=' + e2(s.domain) + '" target="_blank" rel="noopener">Trends</a>';
+          const ed = String(s.edit_state || 'none');
+          return '<tr>' +
+            '<td><b>' + e2(s.domain) + '</b></td>' +
+            '<td><span class="cell" data-t="s" data-i="' + i2 + '" data-k="email">' + e2(s.email) + '</span><br><span class="empty">' + e2(s.client_name) + '</span></td>' +
+            '<td>$<span class="cell" data-t="s" data-i="' + i2 + '" data-k="build_amount">' + (s.build_amount || 0) + '</span><br><span class="cell empty" data-t="s" data-i="' + i2 + '" data-k="build_paid_at">' + (e2(s.build_paid_at) || 'unpaid') + '</span></td>' +
+            '<td>$<span class="cell" data-t="s" data-i="' + i2 + '" data-k="care_amount">' + (s.care_amount || 0) + '</span></td>' +
+            '<td><span class="cell ' + (dueSoon(s.care_from) ? 'chip-x warn' : 'empty') + '" data-t="s" data-i="' + i2 + '" data-k="care_from">' + tillOf(s.care_from) + '</span></td>' +
+            '<td><button class="chip-x' + (s.revision_state === 'used' ? '' : ' on') + '" data-chip="revision_state" data-t="s" data-i="' + i2 + '">' + (s.revision_state === 'used' ? 'used' : 'free revision') + '</button></td>' +
+            '<td><button class="chip-x' + (ed === 'open' ? ' warn' : ed === 'done' ? ' on' : '') + '" data-chip="edit_state" data-t="s" data-i="' + i2 + '">' + ed + '</button></td>' +
+            '<td style="position:relative"><span class="popc" data-pop="rep' + i2 + '">' + (e2(s.last_month) || 'no reports') + '</span>' +
+            '<div class="pop" id="rep' + i2 + '">' + links + '</div></td>' +
+            '<td>' + kfmt(s.visitors30) + '</td><td>' + kfmt(s.clicks30) + '</td>' +
+            '<td><select class="cad-sel" data-i="' + i2 + '"><option value="off"' + (cad === 'off' ? ' selected' : '') + '>off</option><option value="monthly"' + (cad === 'monthly' ? ' selected' : '') + '>monthly</option><option value="quarterly"' + (cad === 'quarterly' ? ' selected' : '') + '>quarterly</option></select><br><span class="empty">\u2192 ' + (e2(s.email) || 'admin') + '</span></td></tr>';
+        }).join('') || '<tr><td colspan="11" class="empty">no sites yet</td></tr>';
+        document.querySelectorAll('.cad-sel').forEach((sel) => sel.addEventListener('change', () => {
+          const s = SITES[Number(sel.dataset.i)]; if (s) { s.report_cadence = sel.value; saveSite(s); }
+        }));
+      }
+      function saveSite(s) {
+        fetch('/api/sites-table', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
+      }
+      function saveClient(c) {
+        fetch('/api/clients-table', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) }).catch(() => {});
+      }
+      function loadTables() {
+        fetch('/api/clients-table').then((r) => r.ok ? r.json() : null).then((j) => {
+          if (j && j.ok) {
+            CLIENTS = j.clients || []; $('adminClients').hidden = false; renderClients();
+            return;
+          }
           fetch('/api/my-sites').then((r) => r.ok ? r.json() : null).then((mj) => {
             if (!mj || !mj.ok) return;
-            $('siteForm').hidden = true;
-            $('sitesList').innerHTML = (mj.sites || []).map(siteRow).join('') || '<p class="empty">no sites yet</p>';
+            $('sitesList').innerHTML = (mj.sites || []).map((x) =>
+              '<div class="pay-row"><b>' + e2(x.domain) + '</b><span class="st paid">care renews ' + tillOf(x.care_from) + '</span></div>').join('') || '<p class="empty">no sites yet</p>';
             $('sitesSection').hidden = false;
           }).catch(() => {});
+        }).catch(() => {});
+        fetch('/api/sites-table').then((r) => r.ok ? r.json() : null).then((j) => {
+          if (!j || !j.ok) return;
+          SITES = j.sites || []; $('adminSites').hidden = false; renderSites();
+        }).catch(() => {});
+      }
+      loadTables();
+      // inline cell editing: click -> type -> blur saves
+      document.addEventListener('blur', (ev) => {
+        const cell = ev.target;
+        if (!cell.classList || !cell.classList.contains('cell') || !cell.isContentEditable) return;
+        cell.contentEditable = 'false';
+        const t2 = cell.dataset.t, i2 = Number(cell.dataset.i), k2 = cell.dataset.k;
+        const obj = t2 === 'c' ? CLIENTS[i2] : SITES[i2];
+        const v = cell.textContent.trim();
+        if (!obj || String(obj[k2] ?? '') === v) return;
+        obj[k2] = (k2 === 'build_amount' || k2 === 'care_amount') ? Math.round(Number(v.replace(/[^0-9.]/g, '')) || 0) : v;
+        if (t2 === 'c') saveClient(obj); else saveSite(obj);
+      }, true);
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('cell')) { ev.preventDefault(); ev.target.blur(); }
+      });
+      document.addEventListener('click', (ev) => {
+        const cell = ev.target.closest && ev.target.closest('.cell[data-k]');
+        if (cell && !cell.isContentEditable) {
+          cell.contentEditable = 'true'; cell.focus();
+          const sel = document.getSelection(); if (sel) sel.selectAllChildren(cell);
+          return;
         }
-      }).catch(() => {});
+        const popc = ev.target.closest && ev.target.closest('.popc, [data-picks], [data-logc]');
+        document.querySelectorAll('.pop.open').forEach((x) => {
+          if (!popc || (x.id !== popc.dataset.pop && x.id !== 'picks' + popc.dataset.picks && x.id !== 'log' + popc.dataset.logc)) x.classList.remove('open');
+        });
+        if (popc && popc.dataset.pop) { const el = document.getElementById(popc.dataset.pop); if (el) el.classList.toggle('open'); return; }
+        if (popc && popc.dataset.picks !== undefined) {
+          const el = document.getElementById('picks' + popc.dataset.picks);
+          if (el) {
+            if (!el.dataset.loaded) {
+              el.textContent = 'loading…';
+              const c = CLIENTS[Number(popc.dataset.picks)];
+              fetch('/api/picks?email=' + encodeURIComponent(c ? c.email : '')).then((r) => r.json()).then((j) => {
+                el.innerHTML = (j && j.qa ? j.qa : []).map((x) => '<div style="margin:0.25rem 0"><b>' + e2(x.q || x.question || x[0] || '') + '</b><br>' + e2(x.a || x.answer || x[1] || '') + '</div>').join('') || 'no answers yet';
+                el.dataset.loaded = '1';
+              }).catch(() => { el.textContent = 'could not load'; });
+            }
+            el.classList.toggle('open');
+          }
+          return;
+        }
+        if (popc && popc.dataset.logc !== undefined) {
+          const el = document.getElementById('log' + popc.dataset.logc);
+          if (el) el.classList.toggle('open');
+          return;
+        }
+        const sav = ev.target.closest && ev.target.closest('[data-logsav]');
+        if (sav) {
+          const i2 = Number(sav.dataset.logsav);
+          const c = CLIENTS[i2]; if (!c) return;
+          const body = { email: c.email, amount: $('logA' + i2).value, note: $('logN' + i2).value, date: $('logD' + i2).value };
+          fetch('/api/payments-manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+            .then((r) => r.json()).then((j) => { if (j && j.ok) loadTables(); }).catch(() => {});
+          return;
+        }
+        const chip = ev.target.closest && ev.target.closest('.chip-x[data-chip]');
+        if (chip) {
+          const t2 = chip.dataset.t || 's';
+          const obj = t2 === 'c' ? CLIENTS[Number(chip.dataset.i)] : SITES[Number(chip.dataset.i)];
+          if (!obj) return;
+          if (chip.dataset.chip === 'status') obj.status = obj.status === 'lead' ? 'paying' : 'lead';
+          if (chip.dataset.chip === 'revision_state') obj.revision_state = obj.revision_state === 'used' ? 'unused' : 'used';
+          if (chip.dataset.chip === 'edit_state') obj.edit_state = obj.edit_state === 'none' ? 'open' : obj.edit_state === 'open' ? 'done' : 'none';
+          if (t2 === 'c') { saveClient(obj); renderClients(); } else { saveSite(obj); renderSites(); }
+        }
+      });
+      $('cAdd').addEventListener('click', () => {
+        const body = { name: $('cName').value, business: $('cBiz').value, email: $('cEmail').value, phone: $('cPhone').value };
+        fetch('/api/clients-table', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+          .then((r) => r.json()).then((j) => {
+            $('cMsg').textContent = j && j.ok ? 'saved' : (j && j.error) || 'could not save';
+            if (j && j.ok) loadTables();
+          }).catch(() => { $('cMsg').textContent = 'could not save'; });
+      });
+      $('sAdd').addEventListener('click', () => {
+        const body = {
+          domain: $('sDomain').value, email: $('sEmail').value,
+          build_amount: $('sBuild').value, build_paid_at: $('sBuildPaid').value,
+          care_amount: $('sCare').value, care_from: $('sCareFrom').value,
+        };
+        fetch('/api/sites-table', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+          .then((r) => r.json()).then((j) => {
+            $('sMsg').textContent = j && j.ok ? 'saved' : (j && j.error) || 'could not save';
+            if (j && j.ok) loadTables();
+          }).catch(() => { $('sMsg').textContent = 'could not save'; });
+      });
       fetch('/api/me').then((r) => r.json()).then((j) => {
         if (!j || !j.user) return;
         const u = j.user;
         const esc = (x) => String(x || '').replace(/[<>&"]/g, '');
+        $('loginCard').hidden = true;
         $('meSection').hidden = false;
         $('meBody').innerHTML = '<div class="pay-row">' +
           (u.image ? '<img class="auth-av" src="' + esc(u.image) + '" alt="">' : '') +

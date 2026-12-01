@@ -31,6 +31,13 @@
     .pay-mode small { display: block; color: var(--ink-soft); font-size: 0.889rem; margin-top: 0.15rem; font-weight: 400; }
     .pay-mode.on { border-color: #7e9c82; box-shadow: 0 0 0 2px #7e9c82; }
     .pay-custom { width: 100%; margin: -0.35rem 0 1.15rem; padding: 0.75rem 0.95rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; }
+    .pay-rev { display: flex; align-items: center; gap: 0.55rem; margin: -0.35rem 0 1.15rem; }
+    .rev-btn { width: 2.1rem; height: 2.1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1.05rem; cursor: pointer; }
+    .pay-full {
+      display: block; width: 100%; margin: -0.35rem 0 1.15rem; padding: 0.65rem 0.95rem;
+      border: 1px dashed var(--line); border-radius: 12px; background: none;
+      color: var(--ink); font: inherit; font-size: 0.889rem; cursor: pointer;
+    }
     .pay-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
     .pay-note { font-weight: 600; margin-top: 1.25rem; padding: 0.9rem 1.15rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
     .pay-fine { color: var(--ink-soft); font-size: 0.889rem; margin-top: 1.25rem; }
@@ -57,10 +64,17 @@
       <div class="pay-total" id="payTotal">Build <b>$200</b> · Care $100 / 6 mo</div>
       <div class="pay-modes" id="payModes">
         <button type="button" class="pay-mode on" data-mode="deposit"><b>$200 deposit</b><small>refundable before the 2nd revision · balance billed later</small></button>
-        <button type="button" class="pay-mode" data-mode="full"><b>Full Balance</b><small>the whole build in one go</small></button>
+        <button type="button" class="pay-mode" data-mode="rev"><b>Pay for revisions</b><small>$50 each · extra rounds after the included ones</small></button>
         <button type="button" class="pay-mode" data-mode="custom"><b>Custom amount</b><small>an invoice balance or part payment</small></button>
       </div>
+      <div class="pay-rev" id="revWrap" hidden>
+        <button type="button" class="rev-btn" id="revMinus">−</button>
+        <b id="revN">1</b>
+        <button type="button" class="rev-btn" id="revPlus">+</button>
+        <span class="empty">revisions · $50 each</span>
+      </div>
       <input class="pay-custom" id="payCustom" type="number" min="1" max="20000" step="1" placeholder="Amount in $" hidden>
+      <button type="button" class="pay-full" id="payFull" hidden>Full balance — $<span id="payFullN">200</span></button>
       <div class="pay-actions">
         <a class="button" id="payBtn" href="/api/checkout?mode=deposit">$200 — deposit</a>
         <a class="button" id="payCare" href="/api/checkout?mode=care" hidden>$100 / 6 mo — billed half-yearly</a>
@@ -97,6 +111,7 @@
 
     // payment modes: $200 deposit · in full · custom amount
     let mode = 'deposit';
+    let revUnits = 1;
     let rush = false;
     let reqLock = false;
     // recompute the package from the real parts — the total param is display-only noise
@@ -126,15 +141,22 @@
       const btn = $('payBtn');
       if (mode === 'deposit') {
         btn.textContent = '$200 — deposit';
-      } else if (mode === 'full') {
-        btn.textContent = '$' + pkg + ' — full balance';
+      } else if (mode === 'rev') {
+        const n = Math.min(20, Math.max(1, revUnits));
+        const amt = 50 * n;
+        btn.textContent = '$' + amt + ' — ' + n + ' revision' + (n > 1 ? 's' : '');
+        params.set('mode', 'custom');
+        params.set('amount', String(amt));
+        params.set('note', 'Revisions x' + n);
       } else {
         const n = Math.round(Number($('payCustom').value || '0'));
         btn.textContent = n >= 1 ? 'Custom amount — $' + n : 'Custom amount';
         params.set('amount', String(n >= 1 ? n : 1));
       }
       btn.href = '/api/checkout?' + params.toString();
-      $('payCare').hidden = mode !== 'full';
+      $('payCare').hidden = mode !== 'custom';
+      $('payFull').hidden = mode !== 'custom';
+      $('payFullN').textContent = pkg;
     }
     $('payModes').addEventListener('click', (e) => {
       const b = e.target.closest('.pay-mode'); if (!b) return;
@@ -142,10 +164,19 @@
       mode = b.dataset.mode;
       document.querySelectorAll('.pay-mode').forEach((x) => x.classList.toggle('on', x === b));
       $('payCustom').hidden = mode !== 'custom';
+      $('revWrap').hidden = mode !== 'rev';
       if (mode === 'custom') $('payCustom').focus();
       updateBtn();
     });
     $('payCustom').addEventListener('input', updateBtn);
+    $('revPlus').addEventListener('click', () => { revUnits = Math.min(20, revUnits + 1); $('revN').textContent = revUnits; updateBtn(); });
+    $('revMinus').addEventListener('click', () => { revUnits = Math.max(1, revUnits - 1); $('revN').textContent = revUnits; updateBtn(); });
+    $('payFull').addEventListener('click', () => {
+      const b = document.querySelector('.pay-mode[data-mode="custom"]');
+      if (b) b.click();
+      $('payCustom').value = String(computePackage() + (rush ? 100 : 0));
+      updateBtn();
+    });
 
     // payment request link: ?amount=400 (or bare ?400), optional &for=note &email=
     (function () {

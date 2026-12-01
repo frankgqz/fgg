@@ -460,7 +460,7 @@
       $('quoteSummary').hidden = false;
       $('qsChips').innerHTML = ['Standard'].concat(f).map((x) => '<span class="qs-chip">' + x.replace(/[<>&"]/g, '') + '</span>').join('');
       // recompute from the real parts — a hand-typed total is just noise
-      const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 50 };
+      const PRICES = { fancy: 200, math: 50, db: 50, cms: 100, shop: 100, login: 50, outbox: 50 };
       const ids = (q.get('ids') || '').split(',').filter((x) => x in PRICES);
       const rev = Math.min(20, Math.max(0, parseInt(q.get('rev') || '2', 10) || 2));
       const pages = Math.min(50, Math.max(1, parseInt(q.get('pages') || '1', 10) || 1));

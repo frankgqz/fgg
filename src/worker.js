@@ -16,7 +16,7 @@ function noStore(resp) {
 
 const AVATARS = ["🙂", "🌟", "💃", "🚀", "🎨", "🦊", "🔥"];
 
-let dbReady = null;
+let dbReady = false;
 async function dashToken(key) {
   const enc = new TextEncoder();
   const k = await crypto.subtle.importKey("raw", enc.encode(String(key)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -125,7 +125,30 @@ async function renderTrend(env, domain, stat) {
     + '</body></html>';
 }
 
-async function buildDigest(env, month, origin) {
+async function archiveReport(env, domain, period, origin, s, admin, dry, linkMap) {
+  let html = await renderPeriodReport(env, domain, period);
+  if (!html) return null;
+  if (linkMap) {
+    for (const [m, tok] of Object.entries(linkMap)) {
+      html = html.split("/api/reports/view?domain=" + domain + "&period=" + m + '"').join("/reports/" + tok + '"');
+    }
+  }
+  const token = crypto.randomUUID();
+  const key = "reports/" + domain + "/" + period + ".html";
+  const qm2 = /^(\d{4})-Q([1-4])$/.exec(period);
+  const start = qm2 ? qm2[1] + "-" + String((Number(qm2[2]) - 1) * 3 + 1).padStart(2, "0") + "-01" : period + "-01";
+  const end = qm2 ? qm2[1] + "-" + String(Number(qm2[2]) * 3).padStart(2, "0") : period;
+  const recipients = [...new Set([s.email, ...admin].filter(Boolean))];
+  const subject = "Site report \u2014 " + domain + " \u2014 " + period;
+  if (!dry) {
+    await env.FILES.put(key, html).catch(() => {});
+    await env.DB.prepare("INSERT INTO reports (domain, period_start, period_end, recipients, subject, r2_key, token) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(domain, start, end, recipients.join(","), subject, key, token).run();
+  }
+  return { token, subject, recipients, html };
+}
+
+async function buildDigest(env, month, origin, links) {
   const doms = ((await env.DB.prepare("SELECT DISTINCT domain FROM report_months WHERE month = ?").bind(month).all()).results || []).map((r) => r.domain);
   if (!doms.length) return null;
   const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -139,6 +162,7 @@ async function buildDigest(env, month, origin) {
     const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0;
     const score = sp.score || null;
     const dot = score == null ? "#8a8f98" : score >= 90 ? "#7e9c82" : score >= 50 ? "#c9963f" : "#b3443c";
+    const href = (links && links[domain]) ? origin + "/reports/" + links[domain] : "#";
     cards.push(
       '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
       + '<tr><td style="padding:14px 16px 2px"><div style="font-size:15px;font-weight:700;color:#22252a">' + domain + '</div>'
@@ -149,7 +173,7 @@ async function buildDigest(env, month, origin) {
       + '</tr><tr>'
       + cell(r.position ? r.position.toFixed(1) : "\u2014", "position") + cell((r.visits || 0).toLocaleString(), "visits") + cell((r.requests || 0).toLocaleString(), "requests")
       + '</tr></table></td></tr>'
-      + '<tr><td style="padding:4px 16px 16px"><a href="' + origin + '/api/reports/view?domain=' + domain + '&period=' + month + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
+      + '<tr><td style="padding:4px 16px 16px"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
       + '</table>');
   }
   const html = '<div style="background:#f4f4f5;padding:24px 12px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
@@ -162,7 +186,7 @@ async function buildDigest(env, month, origin) {
   return { subject: "FGG site reports \u2014 " + nice, html };
 }
 
-async function runTick(env, origin, dry) {
+async function runTick(env, origin, dry, force) {
   const now = new Date();
   const mp = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit" }).formatToParts(now);
   const yMel = Number(mp.find((x) => x.type === "year").value);
@@ -172,44 +196,55 @@ async function runTick(env, origin, dry) {
   const qMonth = d.getUTCMonth() + 1;
   const isQuarterEnd = [3, 6, 9, 12].includes(qMonth);
   const quarter = d.getUTCFullYear() + "-Q" + Math.ceil(qMonth / 3);
-  if (!dry) {
+  if (!dry && !force) {
     const ins = await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
     if (!ins.changes) return { ok: true, skipped: "already ran for " + lastMonth };
   }
+  if (!dry) await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
   const sites = (await env.DB.prepare("SELECT domain, coalesce(report_cadence, 'quarterly') AS cadence, coalesce(email, '') AS email FROM sites").all()).results || [];
   const doms = new Set(sites.map((s) => s.domain));
   for (const r of (await env.DB.prepare("SELECT DISTINCT domain FROM report_months").all()).results || []) doms.add(r.domain);
   const admin = adminSeed(env);
-  const sent = [], notes = [];
+  const sent = [], notes = [], links = {};
   for (const domain of doms) {
     const s = sites.find((x) => x.domain === domain) || { cadence: "quarterly", email: "" };
+    // every site's MONTH report is archived for the digest's "View full report"
+    const mArch = await archiveReport(env, domain, lastMonth, origin, s, admin, dry);
+    if (mArch) links[domain] = mArch.token;
+    else notes.push(domain + ": no data for " + lastMonth);
     if (s.cadence === "off") continue;
     const period = s.cadence === "monthly" ? lastMonth : (isQuarterEnd ? quarter : null);
     if (!period) continue;
-    const html = await renderPeriodReport(env, domain, period);
-    if (!html) { notes.push(domain + ": no data for " + period); continue; }
-    const recipients = [...new Set([s.email, ...admin].filter(Boolean))];
-    const subject = "Site report \u2014 " + domain + " \u2014 " + period;
-    const token = crypto.randomUUID();
-    const key = "reports/" + domain + "/" + period + ".html";
-    if (!dry) {
-      await env.FILES.put(key, html).catch(() => {});
-      await env.DB.prepare("INSERT INTO reports (domain, period_start, period_end, recipients, subject, r2_key, token) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(domain, period + "-01", period, recipients.join(","), subject, key, token).run();
-      if (recipients.length && env.RESEND_API_KEY) {
-        await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
-          from: "Frank Gao <frank@frankg.com.au>", to: recipients, subject,
-          html: '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><p>Your site report for <b>' + period + '</b> is ready.</p><p><a href="' + origin + '/reports/' + token + '" style="background:#7e9c82;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700">View the report</a></p></div>',
-        })}).catch(() => {});
+    let arch = null;
+    if (period === lastMonth) arch = mArch;
+    else {
+      // quarter send: archive each month too, and wire the quarter's month
+      // links to those token pages (they must open without a login)
+      const qm3 = /^(\d{4})-Q([1-4])$/.exec(period);
+      const tokByMonth = {};
+      if (qm3) {
+        for (let i = 0; i < 3; i++) {
+          const m = qm3[1] + "-" + String((Number(qm3[2]) - 1) * 3 + 1 + i).padStart(2, "0");
+          const ma = (m === lastMonth) ? mArch : await archiveReport(env, domain, m, origin, s, admin, dry);
+          if (ma) tokByMonth[m] = ma.token;
+        }
       }
+      arch = await archiveReport(env, domain, period, origin, s, admin, dry, tokByMonth);
+    }
+    if (!arch) { notes.push(domain + ": no data for " + period); continue; }
+    if (!dry && arch.recipients.length && env.RESEND_API_KEY) {
+      await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
+        from: "Frank Gao <frank@frankg.com.au>", to: arch.recipients, subject: arch.subject,
+        html: '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><p>Your site report for <b>' + period + '</b> is ready.</p><p><a href="' + origin + '/reports/' + arch.token + '" style="background:#7e9c82;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700">View the report</a></p></div>',
+      })}).then(async (rr) => { if (!rr.ok) notes.push("send failed " + rr.status + " for " + domain); }).catch((e) => { notes.push("send error for " + domain + ": " + String(e).slice(0, 120)); });
     }
     sent.push(domain + " \u2192 " + period);
   }
-  const digest = await buildDigest(env, lastMonth, origin);
+  const digest = await buildDigest(env, lastMonth, origin, links);
   if (!dry && digest && admin.length && env.RESEND_API_KEY) {
     await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
       from: "Frank Gao <frank@frankg.com.au>", to: admin, subject: digest.subject, html: digest.html,
-    })}).catch(() => {});
+    })}).then(async (rr) => { if (!rr.ok) notes.push("digest send failed " + rr.status); }).catch((e) => { notes.push("digest send error: " + String(e).slice(0, 120)); });
   }
   return { ok: true, month: lastMonth, quarter: isQuarterEnd ? quarter : null, sent, notes, digestHtml: dry && digest ? digest.html : undefined };
 }
@@ -551,9 +586,9 @@ async function adminOk(req, env) {
   return null;
 }
 
-function ensureDb(env) {
+async function ensureDb(env) {
   if (!dbReady) {
-    dbReady = (async () => {
+    await (async () => {
       await env.DB.exec("CREATE TABLE IF NOT EXISTS wall (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '🙂', body TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
       await env.DB.exec("CREATE TABLE IF NOT EXISTS likes (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL DEFAULT 0)");
       await env.DB.exec("CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, business TEXT NOT NULL, answers TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
@@ -579,6 +614,11 @@ function ensureDb(env) {
       await env.DB.exec("CREATE TABLE IF NOT EXISTS report_months (domain TEXT NOT NULL, month TEXT NOT NULL, days INTEGER NOT NULL DEFAULT 30, clicks_arr TEXT NOT NULL DEFAULT '[]', impressions_arr TEXT NOT NULL DEFAULT '[]', visits_arr TEXT NOT NULL DEFAULT '[]', requests_arr TEXT NOT NULL DEFAULT '[]', bytes_arr TEXT NOT NULL DEFAULT '[]', clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, PRIMARY KEY (domain, month))");
       await env.DB.exec("CREATE TABLE IF NOT EXISTS report_breakdowns (domain TEXT NOT NULL, month TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, PRIMARY KEY (domain, month, kind, label))");
       await env.DB.exec("ALTER TABLE sites ADD COLUMN report_cadence TEXT NOT NULL DEFAULT 'quarterly'").catch(() => {});
+      await env.DB.exec("ALTER TABLE sites ADD COLUMN revision_state TEXT NOT NULL DEFAULT 'unused'").catch(() => {});
+      await env.DB.exec("ALTER TABLE sites ADD COLUMN edit_state TEXT NOT NULL DEFAULT 'none'").catch(() => {});
+      await env.DB.exec("ALTER TABLE sites ADD COLUMN edit_note TEXT NOT NULL DEFAULT ''").catch(() => {});
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS clients (email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', business TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'paying', created_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("ALTER TABLE clients ADD COLUMN status TEXT NOT NULL DEFAULT 'paying'").catch(() => {});
       await env.DB.exec("ALTER TABLE reports ADD COLUMN token TEXT NOT NULL DEFAULT ''").catch(() => {});
       await env.DB.exec("UPDATE reports SET token = lower(hex(randomblob(8))) WHERE token = ''").catch(() => {});
       await env.DB.exec("UPDATE sites SET care_amount = 100 WHERE care_amount = 200 AND domain IN ('ggagency.com.au', 'lumidance.com.au')").catch(() => {});
@@ -593,8 +633,8 @@ function ensureDb(env) {
       await env.DB.exec("create index if not exists \"account_userId_idx\" on \"account\" (\"userId\")");
       await env.DB.exec("create index if not exists \"verification_identifier_idx\" on \"verification\" (\"identifier\")");
     })();
+    dbReady = true;
   }
-  return dbReady;
 }
 
 export default {
@@ -940,12 +980,26 @@ export default {
         if (!allowed || !domain) return json({ error: "unauthorized" }, 401);
         return new Response(await renderTrend(env, domain, stat), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
+      if (url.pathname === "/api/reports/alert" && req.method === "POST") {
+        const who = (await adminOk(req, env).catch(() => null)) || ((await keyOk(req, env)) ? { email: "machine" } : null);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        const d = await req.json().catch(() => ({}));
+        const admin = adminSeed(env);
+        if (env.RESEND_API_KEY && admin.length) {
+          const safe = String(d.message || "").slice(0, 1500).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+          await fetch("https://api.resend.com/emails", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.RESEND_API_KEY }, body: JSON.stringify({
+            from: "Frank Gao <frank@frankg.com.au>", to: admin, subject: "FGG report run alert",
+            html: '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><p style="font-weight:700">The FGG site-reports run hit a problem:</p><pre style="background:#f4f4f5;padding:12px;border-radius:8px;white-space:pre-wrap">' + safe + '</pre></div>',
+          })}).catch(() => {});
+        }
+        return json({ ok: true });
+      }
       if (url.pathname === "/api/reports/tick" && req.method === "POST") {
         const who = (await adminOk(req, env).catch(() => null)) || ((await keyOk(req, env)) ? { email: "machine" } : null);
         if (!who) return json({ error: "unauthorized" }, 401);
         await ensureDb(env);
         const d = await req.json().catch(() => ({}));
-        return json(await runTick(env, url.origin, !!d.dry));
+        return json(await runTick(env, url.origin, !!d.dry, !!d.force));
       }
       if (url.pathname === "/api/reports/view" && req.method === "GET") {
         const isAdmin = !!(await adminOk(req, env).catch(() => null));
@@ -969,15 +1023,107 @@ export default {
         if (!html) return json({ error: "no data" }, 404);
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
+      const tblOk = async (req2, env2) => (await adminOk(req2, env2).catch(() => null)) || ((await keyOk(req2, env2)) ? "api-key" : null);
+      if (url.pathname === "/api/clients-table" && req.method === "GET") {
+        if (!(await tblOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        let cl = (await env.DB.prepare("SELECT email, name, business, phone, status FROM clients ORDER BY lower(name), email").all()).results || [];
+        const pays = (await env.DB.prepare("SELECT email, amount, note, mode, paid_at FROM payments WHERE status = 'paid' ORDER BY coalesce(paid_at, created_at)").all()).results || [];
+        const sit = (await env.DB.prepare("SELECT domain, email FROM sites ORDER BY domain").all()).results || [];
+        // leads: quote-form submissions not yet a client row
+        const subs = (await env.DB.prepare("SELECT email, name, business, created_at FROM submissions ORDER BY id DESC").all()).results || [];
+        const seen = new Set(cl.map((c) => c.email.toLowerCase()));
+        for (const s of subs) {
+          const em = String(s.email || "").toLowerCase();
+          if (!em || seen.has(em)) continue;
+          seen.add(em);
+          cl.push({ email: em, name: s.name || "", business: s.business || "", phone: "", status: "lead" });
+        }
+        cl.sort((a, b) => String(a.name || a.email).toLowerCase() < String(b.name || b.email).toLowerCase() ? -1 : 1);
+        const pickRows = (await env.DB.prepare("SELECT email FROM submissions").all()).results || [];
+        const pickSet = new Set(pickRows.map((x) => String(x.email || "").toLowerCase()));
+        for (const c of cl) {
+          c.total_paid = 0; c.payments = []; c.sites = []; c.has_picks = pickSet.has(String(c.email || "").toLowerCase());
+        }
+        const by = {};
+        for (const c of cl) by[c.email.toLowerCase()] = c;
+        for (const x of pays) {
+          const c = by[String(x.email || "").toLowerCase()];
+          if (c) { c.total_paid += x.amount || 0; c.payments.push(x); }
+        }
+        for (const s of sit) {
+          const c = by[String(s.email || "").toLowerCase()];
+          if (c) c.sites.push(s.domain);
+        }
+        return json({ ok: true, clients: cl });
+      }
+      if (url.pathname === "/api/clients-table" && req.method === "POST") {
+        const who = await tblOk(req, env);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const email = String(d.email || "").trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "bad email" }, 400);
+        const st = ["lead", "paying"].includes(String(d.status || "")) ? String(d.status) : "paying";
+        await env.DB.prepare("INSERT INTO clients (email, name, business, phone, status) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET name = excluded.name, business = excluded.business, phone = excluded.phone, status = excluded.status")
+          .bind(email, String(d.name || "").slice(0, 80), String(d.business || "").slice(0, 80), String(d.phone || "").slice(0, 40), st).run();
+        return json({ ok: true, email });
+      }
+      if (url.pathname === "/api/picks" && req.method === "GET") {
+        if (!(await tblOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const em = String(new URL(req.url).searchParams.get("email") || "").trim().toLowerCase();
+        const row = await env.DB.prepare("SELECT answers, created_at FROM submissions WHERE lower(email) = ? ORDER BY id DESC LIMIT 1").bind(em).first();
+        let qa = [];
+        try { qa = JSON.parse((row && row.answers) || "[]"); } catch {}
+        return json({ ok: true, email: em, at: (row && row.created_at) || "", qa });
+      }
+      if (url.pathname === "/api/payments-manual" && req.method === "POST") {
+        if (!(await tblOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const email = String(d.email || "").trim().toLowerCase();
+        const amount = Math.round(Number(d.amount) || 0);
+        if (!email || !(amount >= 1 && amount <= 100000)) return json({ error: "bad request" }, 400);
+        await env.DB.prepare("INSERT INTO payments (email, name, note, amount, mode, status, paid_at) VALUES (?, '', ?, ?, 'manual', 'paid', ?)")
+          .bind(email, String(d.note || "").slice(0, 80), amount, String(d.date || "").slice(0, 10) || new Date().toISOString().slice(0, 10)).run();
+        return json({ ok: true, email, amount });
+      }
+      if (url.pathname === "/api/sites-table" && req.method === "GET") {
+        if (!(await tblOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const rows = (await env.DB.prepare("SELECT s.domain, s.email, s.build_amount, s.build_paid_at, s.care_amount, s.care_from, s.revision_state, s.edit_state, s.edit_note, coalesce(s.report_cadence, 'quarterly') AS report_cadence, coalesce(c.name, '') AS client_name FROM sites s LEFT JOIN clients c ON lower(c.email) = lower(s.email) ORDER BY s.domain").all()).results || [];
+        const cut = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+        for (const r of rows) {
+          const k = await env.DB.prepare("SELECT coalesce(sum(visits), 0) AS v, coalesce(sum(clicks), 0) AS c FROM report_metrics WHERE domain = ? AND day >= ?").bind(r.domain, cut).first();
+          r.visitors30 = k ? k.v : 0;
+          r.clicks30 = k ? k.c : 0;
+          const m = await env.DB.prepare("SELECT max(month) AS m FROM report_months WHERE domain = ?").bind(r.domain).first();
+          r.last_month = (m && m.m) || "";
+        }
+        return json({ ok: true, sites: rows });
+      }
+      if (url.pathname === "/api/sites-table" && req.method === "POST") {
+        if (!(await tblOk(req, env))) return json({ error: "unauthorized" }, 401);
+        await ensureDb(env);
+        const d = await req.json().catch(() => ({}));
+        const domain = String(d.domain || "").trim().toLowerCase();
+        if (!domain) return json({ error: "bad domain" }, 400);
+        const st = (v, allow) => allow.includes(String(v || "")) ? String(v) : allow[0];
+        await env.DB.prepare("INSERT INTO sites (email, domain, build_amount, build_paid_at, care_amount, care_from, revision_state, edit_state, edit_note, report_cadence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain) DO UPDATE SET email = excluded.email, build_amount = excluded.build_amount, build_paid_at = excluded.build_paid_at, care_amount = excluded.care_amount, care_from = excluded.care_from, revision_state = excluded.revision_state, edit_state = excluded.edit_state, edit_note = excluded.edit_note, report_cadence = excluded.report_cadence")
+          .bind(String(d.email || "").trim().toLowerCase(), domain, Math.round(Number(d.build_amount) || 0), String(d.build_paid_at || "").slice(0, 10), Math.round(Number(d.care_amount) || 0), String(d.care_from || "").slice(0, 10), st(d.revision_state, ["unused", "used"]), st(d.edit_state, ["none", "open", "done"]), String(d.edit_note || "").slice(0, 120), st(d.report_cadence, ["off", "monthly", "quarterly"])).run();
+        return json({ ok: true, domain });
+      }
       if (url.pathname === "/api/sites/cadence" && req.method === "POST") {
         const who = await adminOk(req, env).catch(() => null);
-        if (!who) return json({ error: "unauthorized" }, 401);
+        if (!who && !(await keyOk(req, env))) return json({ error: "unauthorized" }, 401);
         await ensureDb(env);
         const d = await req.json().catch(() => ({}));
         const domain = String(d.domain || "").trim().toLowerCase();
         const cadence = String(d.cadence || "quarterly");
         if (!domain || !["off", "monthly", "quarterly"].includes(cadence)) return json({ error: "bad request" }, 400);
-        await env.DB.prepare("UPDATE sites SET report_cadence = ? WHERE domain = ?").bind(cadence, domain).run();
+        // upsert: a digest-only hobby site may have no sites row yet
+        await env.DB.prepare("INSERT INTO sites (email, domain, report_cadence) VALUES (?, ?, ?) ON CONFLICT(domain) DO UPDATE SET report_cadence = excluded.report_cadence").bind("", domain, cadence).run();
         return json({ ok: true, domain, cadence });
       }
       if (url.pathname === "/api/reports/periods-view" && req.method === "GET") {
@@ -991,8 +1137,8 @@ export default {
         if (!isAdmin && !email) return json({ error: "unauthorized" }, 401);
         await ensureDb(env);
         const rows = isAdmin
-          ? (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence FROM report_months m GROUP BY m.domain ORDER BY m.domain").all()).results || []
-          : (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence FROM report_months m WHERE m.domain IN (SELECT domain FROM sites WHERE lower(email) = ?) GROUP BY m.domain ORDER BY m.domain").bind(email).all()).results || [];
+          ? (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence, coalesce((SELECT s2.email FROM sites s2 WHERE s2.domain = m.domain), '') AS email FROM report_months m GROUP BY m.domain ORDER BY m.domain").all()).results || []
+          : (await env.DB.prepare("SELECT m.domain, min(m.month) AS first, max(m.month) AS last, coalesce((SELECT report_cadence FROM sites s WHERE s.domain = m.domain), 'quarterly') AS cadence, coalesce((SELECT s2.email FROM sites s2 WHERE s2.domain = m.domain), '') AS email FROM report_months m WHERE m.domain IN (SELECT domain FROM sites WHERE lower(email) = ?) GROUP BY m.domain ORDER BY m.domain").bind(email).all()).results || [];
         return json({ ok: true, periods: rows, admin: !!isAdmin });
       }
       if (url.pathname === "/api/reports/archive" && req.method === "POST") {
@@ -1060,27 +1206,29 @@ export default {
         if (!env.FILES) return json({ error: "storage not ready" }, 503);
         const keyParam = decodeURIComponent(url.pathname.slice("/reports/".length));
         if (!/^[a-z0-9-]{1,64}$/i.test(keyParam)) return json({ error: "not found" }, 404);
+        if (keyParam === "demo" || /^demo-\d{4}-(\d{2}|Q[1-4])$/.test(keyParam)) {
+          // public marketing demo: frankg's own report, no params (month links
+          // inside rewrite to /reports/demo-<period> so they work publicly)
+          const nowQ = new Date();
+          const dp = keyParam === "demo"
+            ? nowQ.getUTCFullYear() + "-Q" + (Math.floor(nowQ.getUTCMonth() / 3) + 1)
+            : keyParam.slice(5);
+          let demoHtml = await renderPeriodReport(env, "frankg.com.au", dp);
+          if (!demoHtml && keyParam === "demo") demoHtml = await renderPeriodReport(env, "frankg.com.au", "current");
+          if (!demoHtml) return json({ error: "no data yet for " + dp }, 404);
+          demoHtml = demoHtml.split("/api/reports/view?domain=frankg.com.au&period=").join("/reports/demo-");
+          return new Response(demoHtml, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" } });
+        }
         await ensureDb(env);
         let row = await env.DB.prepare("SELECT id, domain, recipients, r2_key FROM reports WHERE token = ?").bind(keyParam).first();
         if (!row && /^\d+$/.test(keyParam)) {
-          row = await env.DB.prepare("SELECT id, domain, recipients, r2_key FROM reports WHERE id = ?").bind(Number(keyParam)).first();
+          // numeric ids are enumerable — admin sessions only
+          const who0 = await adminOk(req, env).catch(() => null);
+          if (who0) row = await env.DB.prepare("SELECT id, domain, recipients, r2_key FROM reports WHERE id = ?").bind(Number(keyParam)).first();
         }
         if (!row) return json({ error: "not found" }, 404);
-        const who = await adminOk(req, env).catch(() => null);
-        let allowed = !!who;
-        if (!allowed) {
-          let email = null;
-          if (env.BETTER_AUTH_SECRET && env.GOOGLE_CLIENT_ID) {
-            const sess = await getAuth(env).api.getSession({ headers: req.headers }).catch(() => null);
-            if (sess && sess.user) email = String(sess.user.email || "").toLowerCase();
-          }
-          if (email) {
-            const mine = await env.DB.prepare("SELECT count(*) AS n FROM sites WHERE lower(email) = ? AND domain = ?").bind(email, row.domain).first().catch(() => null);
-            const inRecipients = String(row.recipients || "").toLowerCase().split(",").includes(email);
-            allowed = !!((mine && mine.n > 0) || inRecipients);
-          }
-        }
-        if (!allowed) return json({ error: "unauthorized" }, 401);
+        // the unguessable token IS the credential (email links must open without
+        // a session — same model as Stripe invoice links)
         const obj = await env.FILES.get(row.r2_key);
         if (!obj) return json({ error: "not found" }, 404);
         return new Response(obj.body, { headers: {
