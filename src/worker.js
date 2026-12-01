@@ -1132,8 +1132,8 @@ export default {
         const delta = Math.round(Number(d.delta) || 0);
         if (!domain || !delta || Math.abs(delta) > 1440) return json({ error: "bad request" }, 400);
         const month = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).slice(0, 7);
-        await env.DB.prepare("INSERT INTO site_time (domain, month, minutes) VALUES (?, ?, ?) ON CONFLICT(domain, month) DO UPDATE SET minutes = MAX(0, minutes + excluded.minutes)")
-          .bind(domain, month, Math.max(0, delta)).run();
+        await env.DB.prepare("INSERT INTO site_time (domain, month, minutes) VALUES (?, ?, MAX(0, ?)) ON CONFLICT(domain, month) DO UPDATE SET minutes = MAX(0, minutes + ?)")
+          .bind(domain, month, delta, delta).run();
         return json({ ok: true, domain, month, delta });
       }
       if (url.pathname === "/api/sites/cadence" && req.method === "POST") {
