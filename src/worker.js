@@ -219,7 +219,8 @@ async function runTick(env, origin, dry, force) {
   for (const domain of doms) {
     const s = sites.find((x) => x.domain === domain) || { cadence: "quarterly", email: "" };
     // every site's MONTH report is archived for the digest's "View full report"
-    const mArch = await archiveReport(env, domain, lastMonth, origin, s, admin, dry);
+    await archiveReport(env, domain, lastMonth.slice(0, 4) + "-Q" + (Math.floor((Number(lastMonth.slice(5, 7)) - 1) / 3) + 1), origin, s, admin, dry);
+      const mArch = await archiveReport(env, domain, lastMonth, origin, s, admin, dry);
     if (mArch) links[domain] = mArch.token;
     else notes.push(domain + ": no data for " + lastMonth);
     if (s.cadence === "off") continue;
@@ -295,12 +296,10 @@ async function renderPeriodReport(env, domain, period) {
   if (!/^\d{4}-\d{2}$/.test(period)) return null;
   months = [period];
   label = period;
-  const prevMonth = (() => { const d = new Date(period + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
   const cur = await loadMonths(env, domain, months);
   if (cur) cur.speed = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? AND month = ? ORDER BY strategy").bind(domain, period).all()).results || [];
-  const pv = await loadMonths(env, domain, [prevMonth]);
   const nav = await buildNav(env, domain, period);
-  return htmlReport(env, domain, label, cur, pv, nav);
+  return htmlReport(env, domain, label, cur, nav);
 }
 
 async function loadMonths(env, domain, months) {
@@ -369,18 +368,39 @@ async function loadRolling(env, domain, want) {
 }
 
 async function buildNav(env, domain, period) {
-  const months = ((await env.DB.prepare("SELECT DISTINCT month FROM report_months WHERE domain = ? ORDER BY month DESC LIMIT 8").bind(domain).all()).results || []).map((r) => r.month).reverse();
-  const parts = months.map((m) => m === period
-    ? '<b style="color:#22252a">' + m + '</b>'
-    : '<a href="/api/reports/view?domain=' + domain + '&period=' + m + '" style="color:#7e9c82">' + m + '</a>');
-  const qm = /^(\d{4})-(\d{2})$/.exec(period);
-  const q = qm ? qm[1] + "-Q" + (Math.floor((Number(qm[2]) - 1) / 3) + 1) : period;
-  parts.push(q === period ? '<b style="color:#22252a">' + q + '</b>'
-    : '<a href="/api/reports/view?domain=' + domain + '&period=' + q + '" style="color:#7e9c82">quarter ' + q + '</a>');
-  return '<div class="meta" style="margin:2px 0 0">reports: ' + parts.join(' · ') + '</div>';
+  const rows = (await env.DB.prepare("SELECT period_start, period_end FROM reports WHERE domain = ? ORDER BY id DESC").bind(domain).all()).results || [];
+  const perOf = (k) => k.period_start.slice(0, 7) === k.period_end ? k.period_end
+    : k.period_end.slice(0, 4) + "-Q" + (Math.floor((Number(k.period_end.slice(5, 7)) - 1) / 3) + 1);
+  const seen = new Set(), months = [], quarters = [];
+  for (const k of rows) {
+    const per = perOf(k);
+    if (seen.has(per)) continue;
+    seen.add(per);
+    if (/^\d{4}-Q[1-4]$/.test(per)) quarters.push(per); else months.push(per);
+  }
+  months.sort(); quarters.sort();
+  const link = (per) => '<a href="/api/reports/view?domain=' + domain + '&period=' + per + '" style="color:#8a8f98">' + per + '</a>';
+  const bold = (per) => '<b style="color:#22252a">' + per + '</b>';
+  const isQ = /^\d{4}-Q[1-4]$/.test(period);
+  let parts = [];
+  if (isQ) {
+    let qi = quarters.indexOf(period);
+    if (qi < 0) { qi = quarters.length; quarters.push(period); }
+    parts = quarters.slice(Math.max(0, qi - 2), qi + 3).map((q) => q === period ? bold(q) : link(q));
+    for (const m of months) {
+      const q = m.slice(0, 4) + "-Q" + (Math.floor((Number(m.slice(5, 7)) - 1) / 3) + 1);
+      if (q === period) parts.push(link(m));
+    }
+  } else {
+    const fam = months.slice(-8);
+    parts = fam.map((m) => m === period ? bold(m) : link(m));
+    if (!fam.includes(period)) parts.push(bold(period));
+    parts.push('<a href="/api/reports/view?domain=' + domain + '&period=' + period.slice(0, 4) + "-Q" + (Math.floor((Number(period.slice(5, 7)) - 1) / 3) + 1) + '" style="color:#8a8f98">quarterly</a>');
+  }
+  return '<div class="period">' + parts.join(' · ') + '</div>';
 }
 
-function htmlReport(env, domain, label, cur, pv, nav) {
+function htmlReport(env, domain, label, cur, nav) {
   if (!cur) return null;
   const C = (t) => (t == null ? 0 : t);
   const ctr = cur.impressions > 0 ? (cur.clicks / cur.impressions * 100).toFixed(1) + "%" : "—";
@@ -431,7 +451,7 @@ function htmlReport(env, domain, label, cur, pv, nav) {
   };
   const spark = (arr, color, dates) => {
     const peak = Math.max(1, ...arr);
-    return '<div class="spark" style="--bar:' + color + '"><div class="plot">' + arr.map((v, i) => mkDiv(dates, i, color) + '<div class="b" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + v + '" style="height:' + Math.max(2, (v / peak) * 100).toFixed(1) + '%"></div>').join("") + "</div></div>";
+    return '<div class="spark" style="--bar:' + color + '"><div class="plot">' + arr.map((v, i) => mkDiv(dates, i, color) + '<div class="b" data-i="' + i + '" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + v + '" style="height:' + Math.max(2, (v / peak) * 100).toFixed(1) + '%"></div>').join("") + '</div></div><div class="dayinfo"></div>';
   };
   // nested: green impression bar with a black click-bar overlaying its bottom clicks/impressions fraction
   const nested = (impr, clicks, dates) => {
@@ -440,8 +460,8 @@ function htmlReport(env, domain, label, cur, pv, nav) {
       const cv = clicks[i] || 0;
       const h = Math.max(2, (iv / peak) * 100);
       const frac = iv > 0 ? Math.min(1, cv / iv) : 0;
-      return mkDiv(dates, i, "#9dc4a3") + '<div class="bwrap" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + cv + " clicks / " + iv + ' impressions"><div class="b impr" style="height:' + h.toFixed(1) + '%"></div><div class="b clk" style="height:' + (frac * h).toFixed(1) + '%"></div></div>';
-    }).join("") + "</div></div>";
+      return mkDiv(dates, i, "#9dc4a3") + '<div class="bwrap" data-i="' + i + '" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + cv + " clicks / " + iv + ' impressions"><div class="b impr" style="height:' + h.toFixed(1) + '%"></div><div class="b clk" style="height:' + (frac * h).toFixed(1) + '%"></div></div>';
+    }).join("") + '</div></div><div class="dayinfo"></div>';
   };
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>Site report — ${domain} — ${label}</title>
@@ -451,7 +471,9 @@ function htmlReport(env, domain, label, cur, pv, nav) {
   .sheet { max-width: 1100px; margin: 0 auto; }
   .kick { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #8a8f98; display: flex; gap: 12px; flex-wrap: wrap; }
   h1 { font-size: 26px; letter-spacing: -0.01em; margin: 6px 0 2px; }
-  .period { font-size: 12px; color: #6b7280; margin-bottom: 14px; }
+  .period { font-size: 10px; letter-spacing: 0.18em; color: #8a8f98; margin-bottom: 14px; }
+  .dayinfo { min-height: 13px; font-size: 9.5px; letter-spacing: .06em; color: #8a8f98; padding: 2px 4px 0; }
+  .bwrap.sel, .plot .b.sel { outline: 2px solid #22252a; outline-offset: 1px; }
   .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
   .kpi { border: 1.5px solid #22252a; padding: 8px 10px; }
   .kpi.g { border-top: 4px solid #9dc4a3; }
@@ -486,7 +508,6 @@ function htmlReport(env, domain, label, cur, pv, nav) {
   <div class="kick"><b>SITE REPORT</b><span>generated ${new Date().toISOString().slice(0, 10)}</span><span style="color:#6b7280">Google ~2d delay · Cloudflare live</span></div>
   <h1>${domain}</h1>
   ${nav || ''}
-  <div class="period">${label}${pv ? " · vs previous" : ""}</div>
   <div class="kpis">
     <div class="kpi g"><div class="l">Search clicks</div><div class="v">${cur.clicks}</div></div>
     <div class="kpi g"><div class="l">Impressions</div><div class="v">${cur.impressions.toLocaleString()}</div></div>
@@ -527,7 +548,20 @@ function htmlReport(env, domain, label, cur, pv, nav) {
     </div>
   </div>
   <footer><span>site-report · ${label.toLowerCase()}</span><span>search = Google · traffic = Cloudflare (bots excluded)</span></footer>
-</div></body></html>`;
+</div><script>
+(function () {
+  var D = ${JSON.stringify({ dates: cur.dates, clicks: cur.daily.clicks, impressions: cur.daily.impressions, visits: cur.daily.visits })};
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-i]');
+    if (!b) return;
+    var i = Number(b.getAttribute('data-i'));
+    document.querySelectorAll('.bwrap.sel, .b.sel').forEach(function (x) { x.classList.remove('sel'); });
+    b.classList.add('sel');
+    var txt = (D.dates[i] || ('day ' + (i + 1))) + ' · ' + (D.clicks[i] || 0) + ' clicks · ' + (D.impressions[i] || 0) + ' impressions · ' + (D.visits[i] || 0) + ' visits';
+    document.querySelectorAll('.dayinfo').forEach(function (x) { x.textContent = txt; });
+  });
+})();
+</script></body></html>`;
 }
 
 async function keyOk(req, env) {
