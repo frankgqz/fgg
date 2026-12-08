@@ -156,23 +156,27 @@ async function buildDigest(env, month, origin, links) {
   const cell = (v, l, pad, color) => '<td style="padding:' + (pad || '10px 12px') + ';text-align:right"><div style="font-size:17px;font-weight:700;color:' + (color || '#22252a') + '">' + v + '</div><div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">' + l + '</div></td>';
   const cards = [];
   for (const domain of doms) {
-    const r = (await env.DB.prepare("SELECT clicks, impressions, position, visits, requests FROM report_months WHERE domain = ? AND month = ?").bind(domain, month).first()) || {};
+    const r = (await env.DB.prepare("SELECT clicks, impressions, position, visits, requests, visits_arr FROM report_months WHERE domain = ? AND month = ?").bind(domain, month).first()) || {};
     const sp = (await env.DB.prepare("SELECT score FROM report_speed WHERE domain = ? AND month = ? AND strategy = 'mobile'").bind(domain, month).first()) || {};
     const clicks = r.clicks || 0, impressions = r.impressions || 0;
     const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0;
     const score = sp.score || null;
     const dot = score == null ? "#8a8f98" : score >= 90 ? "#7e9c82" : score >= 50 ? "#c9963f" : "#b3443c";
     const href = (links && links[domain]) ? origin + "/reports/" + links[domain] : "#";
+    const va = JSON.parse(r.visits_arr || "[]");
+    let peakV = -1, peakI = -1;
+    va.forEach((v, i) => { if ((v || 0) > peakV) { peakV = v || 0; peakI = i; } });
+    const peakLabel = (peakI < 0 || peakV <= 0) ? "\u2014" : MON[Number(month.slice(5, 7)) - 1].slice(0, 3) + " " + (peakI + 1);
     cards.push(
       '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
-      + '<tr><td style="padding:14px 16px 2px"><div style="font-size:15px;font-weight:700;color:#22252a">' + domain + '</div></td></tr>'
+      + '<tr><td style="padding:14px 16px 2px"><a href="https://' + domain + '" style="color:#7e9c82;text-decoration:none;font-size:15px;font-weight:700">' + domain + '</a></td></tr>'
       + '<tr><td><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
-      + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(ctr.toFixed(1) + "%", "CTR", "13px 12px 8px")
+      + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "13px 12px 8px")
       + '</tr><tr>'
-      + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
-      + cell(score == null ? "\u2014" : score + "/100", "speed", "2px 12px 10px", dot)
+      + cell(peakLabel, "peak day", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
+      + '<td style="padding:2px 12px 10px;text-align:right">' + (score == null ? '<div style="font-size:17px;font-weight:700;color:#8a8f98">\u2014</div>' : '<div><span style="display:inline-block;background:#7e9c82;color:#ffffff;border-radius:8px;padding:3px 10px;font-size:17px;font-weight:700;line-height:1.1">' + score + '</span></div>') + '<div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">speed</div></td>'
       + '</tr></table></td></tr>'
-      + '<tr><td style="padding:4px 16px 16px"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
+      + '<tr><td style="padding:4px 16px 16px;text-align:right"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
       + '</table>');
   }
   const html = '<div style="background:#f4f4f5;padding:24px 12px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
