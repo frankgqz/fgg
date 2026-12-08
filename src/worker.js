@@ -275,7 +275,7 @@ async function renderPeriodReport(env, domain, period) {
     const cur = await loadRolling(env, domain, 30);
     if (!cur) return null;
     cur.speed = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? ORDER BY month DESC, strategy LIMIT 2").bind(domain).all()).results || [];
-    return htmlReport(env, domain, "Last 30 days (to " + cur.dates[cur.dates.length - 1] + ")", cur, null);
+    return htmlReport(env, domain, "Last 30 days (to " + cur.dates[cur.dates.length - 1] + ")", cur, await buildNav(env, domain, cur.dates[cur.dates.length - 1].slice(0, 7)));
   }
   const qm = /^(\d{4})-Q([1-4])$/.exec(period);
   if (qm) {
@@ -294,9 +294,8 @@ async function renderPeriodReport(env, domain, period) {
       lcp_ms: Math.round(sp.reduce((a, x) => a + (x.lcp_ms || 0), 0) / sp.length),
       inp_ms: Math.round(sp.reduce((a, x) => a + (x.inp_ms || 0), 0) / sp.length),
       cls: Math.round(sp.reduce((a, x) => a + (x.cls || 0), 0) / sp.length * 1000) / 1000 }] : [];
-    const pq2 = qq === 1 ? [yq - 1, 4] : [yq, qq - 1];
-    const qPv = await loadMonths(env, domain, mk(pq2[0], pq2[1]));
-    return htmlReport(env, domain, label, qCur, qPv);
+    const qNav = await buildNav(env, domain, period);
+    return htmlReport(env, domain, label, qCur, qNav);
   }
   if (!/^\d{4}-\d{2}$/.test(period)) return null;
   months = [period];
