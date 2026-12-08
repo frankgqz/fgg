@@ -196,11 +196,12 @@ async function runTick(env, origin, dry, force) {
   const qMonth = d.getUTCMonth() + 1;
   const isQuarterEnd = [3, 6, 9, 12].includes(qMonth);
   const quarter = d.getUTCFullYear() + "-Q" + Math.ceil(qMonth / 3);
+  // completion flag (Frank 2026-12-08): the row means "done", not "claimed" —
+  // it is written after the tasks + emails below; at-least-once, force re-sends.
   if (!dry && !force) {
-    const ins = await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
-    if (!ins.changes) return { ok: true, skipped: "already ran for " + lastMonth };
+    const done = await env.DB.prepare("SELECT 1 AS x FROM report_ticks WHERE month = ?").bind(lastMonth).first();
+    if (done) return { ok: true, skipped: "already ran for " + lastMonth };
   }
-  if (!dry) await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
   const sites = (await env.DB.prepare("SELECT domain, coalesce(report_cadence, 'quarterly') AS cadence, coalesce(email, '') AS email FROM sites").all()).results || [];
   const doms = new Set(sites.map((s) => s.domain));
   for (const r of (await env.DB.prepare("SELECT DISTINCT domain FROM report_months").all()).results || []) doms.add(r.domain);
@@ -246,6 +247,7 @@ async function runTick(env, origin, dry, force) {
       from: "Frank Gao <frank@frankg.com.au>", to: admin, subject: digest.subject, html: digest.html,
     })}).then(async (rr) => { if (!rr.ok) notes.push("digest send failed " + rr.status); }).catch((e) => { notes.push("digest send error: " + String(e).slice(0, 120)); });
   }
+  if (!dry) await env.DB.prepare("INSERT OR IGNORE INTO report_ticks (month) VALUES (?)").bind(lastMonth).run();
   return { ok: true, month: lastMonth, quarter: isQuarterEnd ? quarter : null, sent, notes, digestHtml: dry && digest ? digest.html : undefined };
 }
 
