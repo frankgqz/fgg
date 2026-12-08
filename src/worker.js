@@ -128,11 +128,17 @@ async function renderTrend(env, domain, stat) {
 async function archiveReport(env, domain, period, origin, s, admin, dry, linkMap) {
   let html = await renderPeriodReport(env, domain, period);
   if (!html) return null;
-  if (linkMap) {
-    for (const [m, tok] of Object.entries(linkMap)) {
-      html = html.split("/api/reports/view?domain=" + domain + "&period=" + m + '"').join("/reports/" + tok + '"');
-    }
+  const known = (await env.DB.prepare("SELECT period_start, period_end, token FROM reports WHERE domain = ? AND token IS NOT NULL ORDER BY id DESC").bind(domain).all()).results || [];
+  const map = { ...(linkMap || {}) };
+  for (const k of known) {
+    const per = k.period_start.slice(0, 7) === k.period_end ? k.period_end
+      : k.period_end.slice(0, 4) + "-Q" + (Math.floor((Number(k.period_end.slice(5, 7)) - 1) / 3) + 1);
+    if (!map[per]) map[per] = k.token;
   }
+  for (const [m, tok] of Object.entries(map)) {
+    html = html.split("/api/reports/view?domain=" + domain + "&period=" + m + '"').join("/reports/" + tok + '"');
+  }
+  html = html.replace(/<a href="\/api\/reports\/view\?[^"]*"[^>]*>([^<]*)<\/a>/g, "$1");
   const token = crypto.randomUUID();
   const key = "reports/" + domain + "/" + period + ".html";
   const qm2 = /^(\d{4})-Q([1-4])$/.exec(period);
@@ -171,10 +177,10 @@ async function buildDigest(env, month, origin, links) {
       '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
       + '<tr><td style="padding:14px 16px 2px"><a href="https://' + domain + '" style="color:#7e9c82;text-decoration:none;font-size:15px;font-weight:700">' + domain + '</a></td></tr>'
       + '<tr><td><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
-      + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "13px 12px 8px")
+      + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(peakLabel, "peak day", "13px 12px 8px")
       + '</tr><tr>'
-      + cell(peakLabel, "peak day", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
-      + '<td style="padding:2px 12px 10px;text-align:right">' + (score == null ? '<div style="font-size:17px;font-weight:700;color:#8a8f98">\u2014</div>' : '<div><span style="display:inline-block;background:#7e9c82;color:#ffffff;border-radius:8px;padding:3px 10px;font-size:17px;font-weight:700;line-height:1.1">' + score + '</span></div>') + '<div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">speed</div></td>'
+      + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
+      + cell(score == null ? "\u2014" : String(score), "speed", "2px 12px 10px")
       + '</tr></table></td></tr>'
       + '<tr><td style="padding:4px 16px 16px;text-align:right"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
       + '</table>');
@@ -293,7 +299,8 @@ async function renderPeriodReport(env, domain, period) {
   const cur = await loadMonths(env, domain, months);
   if (cur) cur.speed = (await env.DB.prepare("SELECT * FROM report_speed WHERE domain = ? AND month = ? ORDER BY strategy").bind(domain, period).all()).results || [];
   const pv = await loadMonths(env, domain, [prevMonth]);
-  return htmlReport(env, domain, label, cur, pv);
+  const nav = await buildNav(env, domain, period);
+  return htmlReport(env, domain, label, cur, pv, nav);
 }
 
 async function loadMonths(env, domain, months) {
@@ -361,7 +368,19 @@ async function loadRolling(env, domain, want) {
   };
 }
 
-function htmlReport(env, domain, label, cur, pv) {
+async function buildNav(env, domain, period) {
+  const months = ((await env.DB.prepare("SELECT DISTINCT month FROM report_months WHERE domain = ? ORDER BY month DESC LIMIT 8").bind(domain).all()).results || []).map((r) => r.month).reverse();
+  const parts = months.map((m) => m === period
+    ? '<b style="color:#22252a">' + m + '</b>'
+    : '<a href="/api/reports/view?domain=' + domain + '&period=' + m + '" style="color:#7e9c82">' + m + '</a>');
+  const qm = /^(\d{4})-(\d{2})$/.exec(period);
+  const q = qm ? qm[1] + "-Q" + (Math.floor((Number(qm[2]) - 1) / 3) + 1) : period;
+  parts.push(q === period ? '<b style="color:#22252a">' + q + '</b>'
+    : '<a href="/api/reports/view?domain=' + domain + '&period=' + q + '" style="color:#7e9c82">quarter ' + q + '</a>');
+  return '<div class="meta" style="margin:2px 0 0">reports: ' + parts.join(' · ') + '</div>';
+}
+
+function htmlReport(env, domain, label, cur, pv, nav) {
   if (!cur) return null;
   const C = (t) => (t == null ? 0 : t);
   const ctr = cur.impressions > 0 ? (cur.clicks / cur.impressions * 100).toFixed(1) + "%" : "—";
@@ -466,7 +485,7 @@ function htmlReport(env, domain, label, cur, pv) {
 </style></head><body><div class="sheet">
   <div class="kick"><b>SITE REPORT</b><span>generated ${new Date().toISOString().slice(0, 10)}</span><span style="color:#6b7280">Google ~2d delay · Cloudflare live</span></div>
   <h1>${domain}</h1>
-  ${cur.monthLinks ? '<div class="meta" style="margin:2px 0 0">months: ' + cur.monthLinks.map((m) => '<a href="/api/reports/view?domain=' + domain + '&period=' + m + '" style="color:#7e9c82">' + m + '</a>').join(' · ') + '</div>' : ''}
+  ${nav || ''}
   <div class="period">${label}${pv ? " · vs previous" : ""}</div>
   <div class="kpis">
     <div class="kpi g"><div class="l">Search clicks</div><div class="v">${cur.clicks}</div></div>
