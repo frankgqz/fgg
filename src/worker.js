@@ -219,8 +219,13 @@ async function runTick(env, origin, dry, force) {
   for (const domain of doms) {
     const s = sites.find((x) => x.domain === domain) || { cadence: "quarterly", email: "" };
     // every site's MONTH report is archived for the digest's "View full report"
-    await archiveReport(env, domain, lastMonth.slice(0, 4) + "-Q" + (Math.floor((Number(lastMonth.slice(5, 7)) - 1) / 3) + 1), origin, s, admin, dry);
+    const qPer = lastMonth.slice(0, 4) + "-Q" + (Math.floor((Number(lastMonth.slice(5, 7)) - 1) / 3) + 1);
+      await archiveReport(env, domain, qPer, origin, s, admin, dry);
       const mArch = await archiveReport(env, domain, lastMonth, origin, s, admin, dry);
+      const led = (await env.DB.prepare("SELECT DISTINCT period_start, period_end FROM reports WHERE domain = ?").bind(domain).all()).results || [];
+      const pers = new Set();
+      for (const k of led) pers.add(k.period_start.slice(0, 7) === k.period_end ? k.period_end : k.period_end.slice(0, 4) + "-Q" + (Math.floor((Number(k.period_end.slice(5, 7)) - 1) / 3) + 1));
+      for (const per of pers) { if (per !== lastMonth && per !== qPer) await archiveReport(env, domain, per, origin, s, admin, dry); }
     if (mArch) links[domain] = mArch.token;
     else notes.push(domain + ": no data for " + lastMonth);
     if (s.cadence === "off") continue;
@@ -371,31 +376,29 @@ async function buildNav(env, domain, period) {
   const rows = (await env.DB.prepare("SELECT period_start, period_end FROM reports WHERE domain = ? ORDER BY id DESC").bind(domain).all()).results || [];
   const perOf = (k) => k.period_start.slice(0, 7) === k.period_end ? k.period_end
     : k.period_end.slice(0, 4) + "-Q" + (Math.floor((Number(k.period_end.slice(5, 7)) - 1) / 3) + 1);
-  const seen = new Set(), months = [], quarters = [];
+  const seen = new Set(), months = [];
   for (const k of rows) {
     const per = perOf(k);
-    if (seen.has(per)) continue;
-    seen.add(per);
-    if (/^\d{4}-Q[1-4]$/.test(per)) quarters.push(per); else months.push(per);
+    if (!seen.has(per)) { seen.add(per); if (!/^\d{4}-Q[1-4]$/.test(per)) months.push(per); }
   }
-  months.sort(); quarters.sort();
+  months.sort();
   const link = (per) => '<a href="/api/reports/view?domain=' + domain + '&period=' + per + '" style="color:#8a8f98">' + per + '</a>';
   const bold = (per) => '<b style="color:#22252a">' + per + '</b>';
+  const qOf = (m) => m.slice(0, 4) + "-Q" + (Math.floor((Number(m.slice(5, 7)) - 1) / 3) + 1);
+  const mStep = (m, d) => { const dt = new Date(m + "-01T00:00:00Z"); dt.setUTCMonth(dt.getUTCMonth() + d); return dt.toISOString().slice(0, 7); };
+  const qStep = (q, d) => { const tn = Number(q.slice(0, 4)) * 4 + (Number(q.slice(6)) - 1) + d; return Math.floor(tn / 4) + "-Q" + ((tn % 4) + 1); };
   const isQ = /^\d{4}-Q[1-4]$/.test(period);
   let parts = [];
+  for (let d = -2; d <= 2; d++) {
+    const per = isQ ? qStep(period, d) : mStep(period, d);
+    if (per === period) parts.push(bold(per));
+    else if (seen.has(per)) parts.push(link(per));
+  }
   if (isQ) {
-    let qi = quarters.indexOf(period);
-    if (qi < 0) { qi = quarters.length; quarters.push(period); }
-    parts = quarters.slice(Math.max(0, qi - 2), qi + 3).map((q) => q === period ? bold(q) : link(q));
-    for (const m of months) {
-      const q = m.slice(0, 4) + "-Q" + (Math.floor((Number(m.slice(5, 7)) - 1) / 3) + 1);
-      if (q === period) parts.push(link(m));
-    }
+    const mm = months.filter((m) => qOf(m) === period);
+    if (mm.length) parts.push('<a href="/api/reports/view?domain=' + domain + '&period=' + mm[mm.length - 1] + '" style="color:#8a8f98">monthly</a>');
   } else {
-    const fam = months.slice(-8);
-    parts = fam.map((m) => m === period ? bold(m) : link(m));
-    if (!fam.includes(period)) parts.push(bold(period));
-    parts.push('<a href="/api/reports/view?domain=' + domain + '&period=' + period.slice(0, 4) + "-Q" + (Math.floor((Number(period.slice(5, 7)) - 1) / 3) + 1) + '" style="color:#8a8f98">quarterly</a>');
+    parts.push('<a href="/api/reports/view?domain=' + domain + '&period=' + qOf(period) + '" style="color:#8a8f98">quarterly</a>');
   }
   return '<div class="period">' + parts.join(' · ') + '</div>';
 }
@@ -451,7 +454,7 @@ function htmlReport(env, domain, label, cur, nav) {
   };
   const spark = (arr, color, dates) => {
     const peak = Math.max(1, ...arr);
-    return '<div class="spark" style="--bar:' + color + '"><div class="plot">' + arr.map((v, i) => mkDiv(dates, i, color) + '<div class="b" data-i="' + i + '" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + v + '" style="height:' + Math.max(2, (v / peak) * 100).toFixed(1) + '%"></div>').join("") + '</div></div><div class="dayinfo"></div>';
+    return '<div class="spark" style="--bar:' + color + '"><div class="plot">' + arr.map((v, i) => mkDiv(dates, i, color) + '<div class="bwrap" data-i="' + i + '" title="' + (dates ? dates[i] : "day " + (i + 1)) + ": " + v + '"><div class="b" style="height:' + Math.max(2, (v / peak) * 100).toFixed(1) + '%"></div></div>').join("") + '</div></div><div class="dayinfo"></div>';
   };
   // nested: green impression bar with a black click-bar overlaying its bottom clicks/impressions fraction
   const nested = (impr, clicks, dates) => {
