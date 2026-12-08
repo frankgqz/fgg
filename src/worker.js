@@ -472,8 +472,9 @@ function htmlReport(env, domain, label, cur, nav) {
   body { font-family: "Helvetica Neue", Arial, sans-serif; color: #22252a; background: #fff; padding: 28px 22px 34px; }
   .sheet { max-width: 1100px; margin: 0 auto; }
   .kick { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #8a8f98; display: flex; gap: 12px; flex-wrap: wrap; }
-  h1 { font-size: 26px; letter-spacing: -0.01em; margin: 6px 0 2px; }
-  .period { font-size: 10px; letter-spacing: 0.18em; color: #8a8f98; margin-bottom: 14px; }
+  h1 { font-size: 26px; letter-spacing: -0.01em; margin: 6px 0 12px; }
+  .period { font-size: 10px; letter-spacing: 0.18em; color: #8a8f98; padding: 6px 2px 8px; margin-bottom: 20px; line-height: 1.8; }
+  .period a, .period b { display: inline-block; padding: 7px 5px; }
   .dayinfo { min-height: 13px; font-size: 9.5px; letter-spacing: .06em; color: #8a8f98; padding: 2px 4px 0; }
   .bwrap.sel, .plot .b.sel { outline: 2px solid #22252a; outline-offset: 1px; }
   .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
@@ -558,7 +559,7 @@ function htmlReport(env, domain, label, cur, nav) {
     if (!b) return;
     var i = Number(b.getAttribute('data-i'));
     document.querySelectorAll('.bwrap.sel, .b.sel').forEach(function (x) { x.classList.remove('sel'); });
-    b.classList.add('sel');
+    document.querySelectorAll('[data-i="' + i + '"]').forEach(function (x) { x.classList.add('sel'); });
     var txt = (D.dates[i] || ('day ' + (i + 1))) + ' · ' + (D.clicks[i] || 0) + ' clicks · ' + (D.impressions[i] || 0) + ' impressions · ' + (D.visits[i] || 0) + ' visits';
     document.querySelectorAll('.dayinfo').forEach(function (x) { x.textContent = txt; });
   });
