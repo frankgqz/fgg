@@ -153,7 +153,7 @@ async function buildDigest(env, month, origin, links) {
   if (!doms.length) return null;
   const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const nice = MON[Number(month.slice(5, 7)) - 1] + " " + month.slice(0, 4);
-  const cell = (v, l, pad) => '<td style="padding:' + (pad || '10px 12px') + ';text-align:right"><div style="font-size:17px;font-weight:700;color:#22252a">' + v + '</div><div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">' + l + '</div></td>';
+  const cell = (v, l, pad, color) => '<td style="padding:' + (pad || '10px 12px') + ';text-align:right"><div style="font-size:17px;font-weight:700;color:' + (color || '#22252a') + '">' + v + '</div><div style="font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8f98">' + l + '</div></td>';
   const cards = [];
   for (const domain of doms) {
     const r = (await env.DB.prepare("SELECT clicks, impressions, position, visits, requests FROM report_months WHERE domain = ? AND month = ?").bind(domain, month).first()) || {};
@@ -165,14 +165,14 @@ async function buildDigest(env, month, origin, links) {
     const href = (links && links[domain]) ? origin + "/reports/" + links[domain] : "#";
     cards.push(
       '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
-      + '<tr><td style="padding:14px 16px 2px"><div style="font-size:15px;font-weight:700;color:#22252a">' + domain + '</div>'
-      + '<div style="font-size:12px;font-weight:700;color:' + dot + ';margin-top:2px">' + (score == null ? "speed \u2014" : "speed " + score + "/100") + '</div>'
-      + '</td><td style="padding:14px 16px 2px;text-align:right;vertical-align:top"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
-      + '<tr><td colspan="2"><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
+      + '<tr><td style="padding:14px 16px 2px"><div style="font-size:15px;font-weight:700;color:#22252a">' + domain + '</div></td></tr>'
+      + '<tr><td><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
       + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(ctr.toFixed(1) + "%", "CTR", "13px 12px 8px")
       + '</tr><tr>'
-      + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px") + cell((r.requests || 0).toLocaleString(), "requests", "2px 12px 10px")
+      + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
+      + cell(score == null ? "\u2014" : score + "/100", "speed", "2px 12px 10px", dot)
       + '</tr></table></td></tr>'
+      + '<tr><td style="padding:4px 16px 16px"><a href="' + href + '" style="display:inline-block;background:#7e9c82;color:#ffffff;text-decoration:none;font-size:12.5px;font-weight:700;padding:9px 16px;border-radius:8px">View full report \u2192</a></td></tr>'
       + '</table>');
   }
   const html = '<div style="background:#f4f4f5;padding:24px 12px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
