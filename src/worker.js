@@ -177,7 +177,7 @@ async function buildDigest(env, month, origin, links) {
       '<table role="presentation" width="100%" style="border-collapse:collapse;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;margin:0 0 14px">'
       + '<tr><td style="padding:14px 16px 2px"><a href="https://' + domain + '" style="color:#7e9c82;text-decoration:none;font-size:15px;font-weight:700">' + domain + '</a></td></tr>'
       + '<tr><td><table role="presentation" width="100%" style="border-collapse:collapse"><tr>'
-      + cell(clicks.toLocaleString(), "clicks", "13px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "13px 12px 8px") + cell(peakLabel, "peak day", "13px 12px 8px")
+      + cell(clicks.toLocaleString(), "clicks", "11px 12px 8px") + cell(impressions.toLocaleString(), "impressions", "11px 12px 8px") + cell(peakLabel, "peak day", "11px 12px 8px")
       + '</tr><tr>'
       + cell(r.position ? r.position.toFixed(1) : "\u2014", "position", "2px 12px 10px") + cell((r.visits || 0).toLocaleString(), "visits", "2px 12px 10px")
       + cell(score == null ? "\u2014" : String(score), "speed", "2px 12px 10px")
